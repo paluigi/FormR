@@ -1,0 +1,2 @@
+# FormR
+Simple forms, embeddable
