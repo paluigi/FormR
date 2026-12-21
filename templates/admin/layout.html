@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block head %}
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+{% endblock %}
+{% block body %}
+<nav class="container">
+  <ul>
+    <li><strong><a href="/admin/forms" class="brand">FormR</a></strong></li>
+  </ul>
+  <ul>
+    <li><a href="/admin/forms" {% if ctx.active == "forms" %}aria-current="page"{% endif %}>Forms</a></li>
+    <li><a href="/admin/settings" {% if ctx.active == "settings" %}aria-current="page"{% endif %}>Settings</a></li>
+    <li>
+      <form method="post" action="/logout">
+        <button type="submit" class="outline">Log out</button>
+      </form>
+    </li>
+  </ul>
+</nav>
+<main class="container">
+{% if let Some(flash) = ctx.flash.as_ref() %}
+  <div class="flash {{ flash.kind.css_class() }}" role="{{ flash.kind.role() }}">{{ flash.message }}</div>
+{% endif %}
+{% block content %}{% endblock %}
+</main>
+{% endblock %}

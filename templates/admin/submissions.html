@@ -1,0 +1,49 @@
+{% extends "admin/layout.html" %}
+{% block title %}Submissions · {{ form.name }} · FormR{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ form.name }}</h1>
+    <p class="crumbs"><a href="/admin/forms">Forms</a> › <a href="/admin/forms/{{ form.id }}">Edit form</a></p>
+  </div>
+  <div class="actions">
+    <a href="/admin/forms/{{ form.id }}/submissions/export.xlsx" role="button">Export Excel</a>
+  </div>
+</div>
+
+{% if rows.is_empty() %}
+<p>No submissions yet.</p>
+{% else %}
+<figure class="table-scroll">
+  <table>
+    <thead>
+      <tr>
+        <th>Received (UTC)</th>
+        <th>Preview</th>
+        <th>Files</th>
+        <th>Email</th>
+        <th>Telegram</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td class="nowrap">{{ row.submission.created_at }}</td>
+        <td class="preview">{{ row.preview }}</td>
+        <td>{{ row.submission.files.len() }}</td>
+        <td><span class="badge {{ row.email.class }}" title="{{ row.email.title() }}">{{ row.email.text }}</span></td>
+        <td><span class="badge {{ row.telegram.class }}" title="{{ row.telegram.title() }}">{{ row.telegram.text }}</span></td>
+        <td class="actions"><a href="/admin/submissions/{{ row.submission.id }}">View</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</figure>
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a href="/admin/forms/{{ form.id }}/submissions?page={{ page - 1 }}">‹ Newer</a>{% else %}<span></span>{% endif %}
+  <span>Page {{ page }} of {{ pages }} · {{ total }} submission{% if total == 1 %}{% else %}s{% endif %}</span>
+  {% if page < pages %}<a href="/admin/forms/{{ form.id }}/submissions?page={{ page + 1 }}">Older ›</a>{% else %}<span></span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

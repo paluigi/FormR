@@ -1,0 +1,26 @@
+<form data-formr="{{ form.id }}" action="{{ app_url }}/api/submit/{{ form.id }}" method="post" enctype="multipart/form-data">
+<!-- Honeypot field: must stay empty -->
+<input type="text" name="_website" style="display:none" tabindex="-1" autocomplete="off" aria-hidden="true">
+{% for field in form.fields %}<p>
+{%- if field.field_type.as_str() == "textarea" %}
+<label>{{ field.label }}<br><textarea name="{{ field.name }}" rows="5"{% if field.required %} required{% endif %}{% if let Some(placeholder) = field.placeholder %} placeholder="{{ placeholder }}"{% endif %}></textarea></label>
+{%- else if field.field_type.as_str() == "checkbox" %}
+<label><input type="checkbox" name="{{ field.name }}"{% if field.required %} required{% endif %}> {{ field.label }}</label>
+{%- else if field.field_type.as_str() == "select" %}
+<label>{{ field.label }}<br><select name="{{ field.name }}"{% if field.required %} required{% endif %}>
+{%- if field.required %}
+  <option value="" disabled selected>Choose an option…</option>
+{%- endif %}
+{%- for option in field.options %}
+  <option value="{{ option }}">{{ option }}</option>
+{%- endfor %}{% if !field.options.is_empty() %}
+{% endif %}</select></label>
+{%- else if field.field_type.as_str() == "file" %}
+<label>{{ field.label }}<br><input type="file" name="{{ field.name }}"{% if field.multiple %} multiple{% endif %}{% if field.is_required(*storage_enabled) %} required{% endif %}{% if !storage_enabled %} disabled{% endif %}></label>
+{%- else %}
+<label>{{ field.label }}<br><input type="{{ field.field_type.input_type() }}" name="{{ field.name }}"{% if field.required %} required{% endif %}{% if let Some(placeholder) = field.placeholder %} placeholder="{{ placeholder }}"{% endif %}></label>
+{%- endif %}
+</p>
+{% endfor %}<button type="submit">Send</button>
+<div data-formr-status role="status" aria-live="polite"></div>
+</form>

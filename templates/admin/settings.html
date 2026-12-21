@@ -1,0 +1,38 @@
+{% extends "admin/layout.html" %}
+{% block title %}Settings · FormR{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+
+<section>
+  <h2>Allowed origins</h2>
+  <p>
+    Websites that may embed your forms, one origin per line such as
+    <code>https://www.example.com</code>. Other sites get a
+    <code>403</code>. <code>{{ app_origin }}</code> is always allowed.
+  </p>
+  <form method="post" action="/admin/settings">
+    <label for="allowed-origins">Origins</label>
+    <textarea id="allowed-origins" name="allowed_origins" rows="6" placeholder="https://www.example.com">{{ allowed_origins }}</textarea>
+    <button type="submit">Save settings</button>
+  </form>
+</section>
+
+<section>
+  <h2>Services</h2>
+  {% for service in services %}
+  <article class="service" id="service-{{ service.id }}">
+    <h3>{{ service.name }} <span class="badge {{ service.badge }}">{{ service.state }}</span></h3>
+    <p>{{ service.detail }}</p>
+    {% if let Some(test) = service.test.as_ref() %}
+    <form hx-post="{{ test.action }}" hx-target="#test-{{ service.id }}" hx-swap="innerHTML" class="test-row">
+      <input type="{{ test.input_type }}" name="{{ test.input_name }}" placeholder="{{ test.placeholder }}" aria-label="{{ test.placeholder }}" required>
+      <button type="submit" class="outline">{{ test.button_label }}</button>
+    </form>
+    {% endif %}
+    <p class="test-result" id="test-{{ service.id }}" aria-live="polite">
+      {% if let Some(result) = test_result.as_ref() %}{% if result.service == service.id %}<span class="flash {{ result.class() }}">{{ result.message() }}</span>{% endif %}{% endif %}
+    </p>
+  </article>
+  {% endfor %}
+</section>
+{% endblock %}

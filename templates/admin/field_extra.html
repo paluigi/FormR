@@ -1,0 +1,9 @@
+{% if field.field_type == "select" %}
+<label>Options
+  <textarea name="f_options" rows="3" placeholder="One option per line, or comma-separated">{{ field.options }}</textarea>
+</label>
+{% else if field.field_type == "file" %}
+<label class="check">
+  <input type="checkbox" name="f_multiple" {% if field.multiple %}checked{% endif %}> Allow several files
+</label>
+{% endif %}

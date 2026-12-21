@@ -1,0 +1,87 @@
+{% extends "admin/layout.html" %}
+{% block title %}{% if form_id.is_some() %}Edit {{ draft.name }}{% else %}New form{% endif %} · FormR{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{% if form_id.is_some() %}Edit form{% else %}New form{% endif %}</h1>
+  {% if let Some(id) = form_id.as_ref() %}<a href="{{ standalone_url }}" role="button" class="outline">Open page</a>{% endif %}
+</div>
+
+{% if !errors.is_empty() %}
+<div class="flash err" role="alert">
+  <strong>The form could not be saved.</strong>
+  <ul>
+    {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<form method="post" action="{{ action }}" class="stack">
+  <label for="form-name">Form name
+    <input id="form-name" name="name" value="{{ draft.name }}" maxlength="120" required>
+  </label>
+
+  <h2>Fields</h2>
+  <div id="fields" class="fields">
+  {% for field in draft.fields %}{% include "admin/field_row.html" %}{% endfor %}
+  </div>
+  <div class="row-actions">
+    <button type="button" hx-get="/admin/forms/field-row" hx-target="#fields" hx-swap="beforeend">Add field</button>
+  </div>
+
+  <h2>After submit</h2>
+  <label for="success-message">Success message
+    <input id="success-message" name="success_message" value="{{ draft.success_message }}" maxlength="500" placeholder="Thank you! Your message has been sent.">
+  </label>
+
+  <h2>Notifications</h2>
+  <div class="two-col">
+    <label>Email recipients
+      <textarea name="notify_emails" rows="3" placeholder="you@example.com">{{ draft.notify_emails }}</textarea>
+    </label>
+    <label>Telegram chat IDs
+      <textarea name="notify_telegram_ids" rows="3" placeholder="123456789">{{ draft.notify_telegram_ids }}</textarea>
+    </label>
+  </div>
+  {% if !email_enabled || !telegram_enabled %}
+  <p>
+    <small>
+      {% if !email_enabled %}Email is not configured yet, so recipients above are ignored until it is. {% endif %}
+      {% if !telegram_enabled %}Telegram is not configured yet, so chat IDs above are ignored until it is. {% endif %}
+      <a href="/admin/settings">Check the settings.</a>
+    </small>
+  </p>
+  {% endif %}
+
+  <button type="submit">Save form</button>
+</form>
+
+{% if let Some(embed) = embed.as_ref() %}
+<section id="embed">
+  <h2>Use this form</h2>
+
+  <h3>Standalone link</h3>
+  <p>Share this address anywhere:</p>
+  <div class="copy-row">
+    <input id="standalone-url" readonly value="{{ standalone_url }}" aria-label="Standalone link">
+    <button type="button" class="copy outline" data-target="standalone-url">Copy link</button>
+  </div>
+
+  <h3>Embed code</h3>
+  <p>Paste this into any page. The form inherits your site's styles and submits without leaving the page.</p>
+  <div class="copy-row">
+    <textarea id="embed-code" readonly rows="14" aria-label="Embed code">{{ embed }}</textarea>
+    <button type="button" class="copy" data-target="embed-code">Copy embed code</button>
+  </div>
+  <p>
+    <small>
+      A site may only embed the form once its address is listed under
+      <a href="/admin/settings">Settings → Allowed origins</a>. <code>{{ app_origin }}</code> is always allowed.
+      <a href="{{ standalone_url }}">The standalone page</a> needs no configuration.
+    </small>
+  </p>
+  <p>{{ submission_count }} submission{% if submission_count == 1 %}{% else %}s{% endif %} so far.
+    <a href="{{ action }}/submissions">View them</a> or
+    <a href="{{ action }}/submissions/export.xlsx">export to Excel</a>.</p>
+</section>
+{% endif %}
+{% endblock %}

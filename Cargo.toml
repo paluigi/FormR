@@ -1,0 +1,49 @@
+[package]
+name = "formr"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = []
+# Exposes an in-memory object store so integration tests can exercise file uploads without S3.
+test-util = []
+
+[dependencies]
+anyhow = "1.0.105"
+argon2 = "0.6.0"
+askama = "0.16.1"
+async-trait = "0.1.92"
+aws-config = { version = "1.15.0", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
+aws-sdk-s3 = { version = "1.166.0", default-features = false, features = ["default-https-client", "rt-tokio", "http-1x", "behavior-version-latest"] }
+axum = { version = "0.8.9", features = ["multipart"] }
+chrono = "0.4.46"
+hmac = "0.13.0"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "hostname", "tokio1-rustls", "aws-lc-rs", "webpki-roots"] }
+reqwest = "0.13.5"
+rust_xlsxwriter = "0.106.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+serde_urlencoded = "0.7.1"
+sha2 = "0.11.3"
+sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "runtime-tokio", "tls-none", "migrate", "macros"] }
+subtle = "2.6.1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "signal", "net", "time", "sync", "fs", "io-util"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["trace", "catch-panic"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+url = "2.5.9"
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+
+[dev-dependencies]
+# Enable the in-memory test doubles for integration tests.
+formr = { path = ".", features = ["test-util"] }
+http-body-util = "0.1.5"
+tempfile = "3.27.0"
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,39 @@
+{% extends "admin/layout.html" %}
+{% block title %}Forms · FormR{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Forms</h1>
+  <a href="/admin/forms/new" role="button">New form</a>
+</div>
+{% if forms.is_empty() %}
+<p>No forms yet. Create one to get an embed snippet and a shareable link.</p>
+{% else %}
+<figure class="table-scroll">
+  <table>
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Fields</th>
+        <th>Submissions</th>
+        <th>Last updated (UTC)</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for row in forms %}
+      <tr>
+        <td><a href="/admin/forms/{{ row.form.id }}">{{ row.form.name }}</a></td>
+        <td>{{ row.form.fields.len() }}</td>
+        <td><a href="/admin/forms/{{ row.form.id }}/submissions">{{ row.submissions }}</a></td>
+        <td class="nowrap">{{ row.form.updated_at }}</td>
+        <td class="actions">
+          <a href="/admin/forms/{{ row.form.id }}/submissions" role="button" class="outline">Submissions</a>
+          <a href="/f/{{ row.form.id }}" role="button" class="outline">Open page</a>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</figure>
+{% endif %}
+{% endblock %}

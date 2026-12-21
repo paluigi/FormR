@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ status.as_u16() }} · FormR{% endblock %}
+{% block body %}
+<main class="container">
+  <article>
+    <h1>{{ status.as_u16() }}</h1>
+    <p>{{ message }}</p>
+    <p><a href="/">Back to FormR</a></p>
+  </article>
+</main>
+{% endblock %}

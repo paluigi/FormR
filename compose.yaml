@@ -1,0 +1,83 @@
+# FormR: a single container with no host port. Nginx Proxy Manager reaches it
+# over the shared "mycloud" network as formr:8080.
+#
+# The image is published on Docker Hub as paluigi/formr. It is pinned to one
+# release so that a new deployment gets exactly what was tested; `latest`
+# follows the newest release. To build it from the sources instead, see
+# "Building from source" in README.md.
+#
+# Values come from a .env file next to this file (see .env.example). Values
+# left empty or commented out switch their feature off.
+
+services:
+  formr:
+    image: paluigi/formr:v0.1.0
+    container_name: formr
+    restart: unless-stopped
+    environment:
+      # Public address of the app, exactly as visitors reach it, without a
+      # trailing slash. With https the session cookie is marked Secure.
+      APP_URL: ${APP_URL:?set APP_URL in .env, for example https://forms.example.com}
+      # Port inside the container; NPM forwards to formr:<PORT>.
+      PORT: ${PORT:-8080}
+      # SQLite database. Keep it on the /data volume.
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///data/forms.db?mode=rwc}
+      # Admin login. The password is used as given unless it starts with
+      # $argon2, in which case it is an Argon2id hash from
+      # `docker compose run --rm formr --hash-password`.
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?set ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      # Random string of at least 32 characters (`openssl rand -hex 32`).
+      # Changing it signs every browser out.
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      # Largest accepted request body, in megabytes.
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-25}
+      # Submissions accepted per minute and per IP address.
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-10}
+      # Log verbosity (RUST_LOG syntax).
+      RUST_LOG: ${RUST_LOG:-info,tower_http=warn}
+
+      # File uploads: any S3-compatible service (RustFS, MinIO, Amazon S3…).
+      # The four values below are all needed; leave them blank to disable
+      # uploads. S3_ENDPOINT_URL must be reachable from the container, and
+      # from the admin's browser, which downloads files through it.
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      # true addresses buckets as <endpoint>/<bucket>; most self-hosted
+      # services need it.
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+
+      # Email notifications. SMTP_SECURE chooses implicit TLS (port 465) or
+      # STARTTLS (port 587); when blank, TLS follows the port.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # Sender address, required for email; the name is optional.
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
+
+      # Telegram notifications: the bot's token from @BotFather.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    volumes:
+      - formr-data:/data
+    networks:
+      - mycloud
+    # Checks that the server accepts connections; needs no extra tools.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${PORT:-8080}"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  mycloud:
+    external: true
+
+volumes:
+  formr-data:

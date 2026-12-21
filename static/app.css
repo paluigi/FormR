@@ -1,0 +1,340 @@
+/* FormR: additions on top of Pico CSS (vendored under /static/vendor). */
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Navigation */
+nav.container {
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+nav.container a {
+  color: var(--pico-muted-color);
+  text-decoration: none;
+}
+nav.container a:hover,
+nav.container a[aria-current="page"] {
+  color: var(--pico-primary);
+}
+nav.container .brand {
+  color: var(--pico-color);
+  font-size: 1.15rem;
+}
+nav.container form {
+  margin: 0;
+  width: auto;
+}
+
+/* Flash messages */
+.flash {
+  padding: 0.7rem 1rem;
+  margin-bottom: var(--pico-spacing);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  font-size: 0.95rem;
+}
+.flash.ok {
+  color: var(--pico-ins-color);
+  border-color: var(--pico-form-element-valid-border-color);
+  background: color-mix(in srgb, var(--pico-ins-color) 10%, transparent);
+}
+.flash.err {
+  color: var(--pico-del-color);
+  border-color: var(--pico-form-element-invalid-border-color);
+  background: color-mix(in srgb, var(--pico-del-color) 10%, transparent);
+}
+.flash ul {
+  margin: 0.4rem 0 0;
+}
+span.flash {
+  display: inline-block;
+  padding: 0.25rem 0.7rem;
+  margin: 0;
+}
+
+/* Page header */
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: var(--pico-spacing);
+}
+.page-head h1,
+.page-head p {
+  margin-bottom: 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.page-head a[role="button"],
+.page-head form,
+.actions > * {
+  margin-bottom: 0;
+}
+.crumbs {
+  color: var(--pico-muted-color);
+  font-size: 0.9rem;
+}
+.muted {
+  color: var(--pico-muted-color);
+}
+
+/* Badges */
+.badge {
+  display: inline-block;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.badge.wide {
+  max-width: 100%;
+  white-space: normal;
+}
+.badge.ok {
+  color: var(--pico-ins-color);
+  border-color: var(--pico-form-element-valid-border-color);
+}
+.badge.err {
+  color: var(--pico-del-color);
+  border-color: var(--pico-form-element-invalid-border-color);
+}
+.badge.muted {
+  color: var(--pico-muted-color);
+}
+
+/* Tables */
+.table-scroll {
+  overflow-x: auto;
+  margin: 0;
+}
+.table-scroll table {
+  margin-bottom: 0;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.preview {
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+td.actions {
+  white-space: nowrap;
+  text-align: right;
+}
+table.detail th {
+  width: 9rem;
+}
+.pager {
+  color: var(--pico-muted-color);
+  font-size: 0.9rem;
+}
+.pager a {
+  color: var(--pico-primary);
+}
+
+/* Submitted values and files on the detail page */
+.values {
+  display: grid;
+  grid-template-columns: minmax(10rem, 18rem) minmax(0, 1fr);
+  gap: 0.4rem 1.5rem;
+  margin-bottom: var(--pico-spacing);
+}
+.values dt {
+  font-weight: 600;
+}
+.values dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.values small {
+  font-weight: 400;
+}
+ul.files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+ul.files small {
+  color: var(--pico-muted-color);
+}
+
+/* Compact buttons that sit in a row */
+td.actions a[role="button"],
+.row-actions button,
+.copy-row button,
+.test-row button,
+nav.container button {
+  width: auto;
+  margin-bottom: 0;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.85rem;
+}
+.copy-row button,
+.test-row button {
+  align-self: start;
+}
+.row-actions,
+.actions {
+  margin-bottom: var(--pico-spacing);
+}
+
+/* Form editor */
+form.stack h2 {
+  margin-top: 1.75rem;
+  margin-bottom: 0.6rem;
+}
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0 1.5rem;
+}
+.fields {
+  display: grid;
+  gap: 1rem;
+}
+fieldset.field-row {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+}
+.field-row input:not([type="checkbox"]),
+.field-row select,
+.field-row textarea {
+  margin-bottom: 0;
+}
+.field-row textarea {
+  min-height: 4.2rem;
+}
+.field-row label {
+  margin-bottom: 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.field-row label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+}
+.field-grid label.check {
+  align-self: end;
+  padding-bottom: 0.65rem;
+}
+.field-row label.check input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  flex: none;
+}
+
+/* Copyable snippets */
+.copy-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  margin-bottom: var(--pico-typography-spacing-vertical);
+}
+.copy-row input,
+.copy-row textarea {
+  margin-bottom: 0;
+  font-family: var(--pico-font-family-monospace);
+  font-size: 0.8rem;
+}
+.copy-row textarea {
+  white-space: pre;
+  overflow-x: auto;
+}
+.copy-row button {
+  white-space: nowrap;
+}
+
+/* Settings */
+.service {
+  padding: 0.4rem 1.25rem 1rem;
+  margin-bottom: var(--pico-spacing);
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+}
+.service h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 0.3rem;
+}
+.test-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: stretch;
+}
+.test-row input {
+  margin-bottom: 0;
+}
+.test-result {
+  margin: 0.6rem 0 0;
+}
+.test-result:empty {
+  display: none;
+}
+
+/* Login */
+.login {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+}
+.login article {
+  width: min(100%, 22rem);
+}
+
+/* Standalone form page */
+.standalone article {
+  max-width: 38rem;
+  margin-inline: auto;
+}
+.standalone [data-formr-status]:not(:empty) {
+  margin-top: 1rem;
+  font-weight: 600;
+}
+.standalone input[type="file"] {
+  font-size: 0.9rem;
+}
+.standalone label > input:not([type="checkbox"]):not([type="file"]),
+.standalone label > textarea,
+.standalone label > select {
+  margin-top: 0.2rem;
+}

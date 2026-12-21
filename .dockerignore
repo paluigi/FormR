@@ -1,0 +1,11 @@
+# Everything the Docker build does not need.
+.git
+target
+tests
+.env
+.env.*
+!.env.example
+README.md
+compose.yaml
+Dockerfile
+.dockerignore

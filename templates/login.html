@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Log in · FormR{% endblock %}
+{% block body %}
+<main class="container login">
+  <article>
+    <h1>FormR</h1>
+    <p>Sign in to manage your forms.</p>
+    {% if let Some(error) = error.as_ref() %}
+    <div class="flash err" role="alert">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label for="username">Username
+        <input id="username" name="username" autocomplete="username" required autofocus>
+      </label>
+      <label for="password">Password
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit">Log in</button>
+    </form>
+  </article>
+</main>
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "admin/layout.html" %}
+{% block title %}Submission · FormR{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Submission</h1>
+  <form method="post" action="/admin/submissions/{{ id }}/delete" hx-delete="/admin/submissions/{{ id }}/delete" hx-confirm="Delete this submission? Its uploaded files stay in storage.">
+    <button type="submit" class="secondary">Delete submission</button>
+  </form>
+</div>
+<p class="crumbs"><a href="/admin/forms/{{ form.id }}/submissions">Back to {{ form.name }}</a></p>
+
+<table class="detail">
+  <tbody>
+    <tr><th scope="row">Received (UTC)</th><td class="nowrap">{{ received }}</td></tr>
+    <tr><th scope="row">Form</th><td>{{ form.name }}</td></tr>
+    <tr><th scope="row">ID</th><td><code>{{ id }}</code></td></tr>
+    <tr><th scope="row">Sender IP</th><td>{% if ip.is_empty() %}<span class="muted">unknown</span>{% else %}{{ ip }}{% endif %}</td></tr>
+    <tr><th scope="row">Email</th><td><span class="badge wide {{ email.class }}">{{ email.text }}</span></td></tr>
+    <tr><th scope="row">Telegram</th><td><span class="badge wide {{ telegram.class }}">{{ telegram.text }}</span></td></tr>
+  </tbody>
+</table>
+
+<h2>Submitted values</h2>
+{% if values.is_empty() %}
+<p>No fields were submitted.</p>
+{% else %}
+<dl class="values">
+  {% for row in values %}
+  <dt>{{ row.label }} <small><code>{{ row.name }}</code></small></dt>
+  <dd>{{ row.value }}</dd>
+  {% endfor %}
+</dl>
+{% endif %}
+
+<h2>Files <small>({{ files.len() }})</small></h2>
+{% if files.is_empty() %}
+<p>No files were uploaded.</p>
+{% else %}
+<ul class="files">
+  {% for file in files %}
+  <li>
+    {% if let Some(url) = file.url.as_ref() %}
+    <a href="{{ url }}" rel="noopener">{{ file.name }}</a>
+    {% else %}
+    <span>{{ file.name }}</span>
+    <small class="muted">download unavailable{% if let Some(error) = file.error.as_ref() %} ({{ error }}){% endif %}</small>
+    {% endif %}
+    <small>{{ file.size }}</small>
+  </li>
+  {% endfor %}
+</ul>
+<p><small>Download links expire after 15 minutes. Reload the page to get new ones.</small></p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ form_name }} · FormR{% endblock %}
+{% block body %}
+<main class="container standalone">
+  <article>
+    <header>
+      <h1>{{ form_name }}</h1>
+    </header>
+    {{ markup|safe }}
+  </article>
+</main>
+<script>{{ script|safe }}</script>
+{% endblock %}
