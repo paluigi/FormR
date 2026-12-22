@@ -12,11 +12,15 @@ RUN apt-get update \
 WORKDIR /build
 COPY . .
 # Downloaded crates and compiled dependencies are cached between builds, so a
-# change to the sources only recompiles FormR itself.
+# change to the sources only recompiles FormR itself. A multi-platform build
+# compiles for every platform at once, so each one gets its own directory
+# under the shared cache.
+ARG TARGETPLATFORM
+ENV CARGO_TARGET_DIR=/build/target/${TARGETPLATFORM}
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
     cargo build --release --locked \
-    && cp target/release/formr /usr/local/bin/formr
+    && cp "$CARGO_TARGET_DIR/release/formr" /usr/local/bin/formr
 
 # ---- Runtime stage ---------------------------------------------------------
 FROM debian:bookworm-slim AS runtime

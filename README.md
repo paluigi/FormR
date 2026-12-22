@@ -58,8 +58,8 @@ docker compose logs -f formr
 
 Compose pulls the image from Docker Hub on the first start. `compose.yaml`
 pins one release, `v0.1.0`, so a new deployment gets exactly what was tested;
-`latest` follows the newest release. The published image is built for
-`linux/amd64` (see [Building from source](#operations) for other architectures).
+`latest` follows the newest release. The published image covers `linux/amd64`
+and `linux/arm64`.
 
 The last line should read `FormR is listening`. The container publishes no
 port; it is only reachable over the `mycloud` network.
@@ -263,9 +263,9 @@ docker compose run --rm formr --hash-password
 Put the printed hash into `ADMIN_PASSWORD`, single-quoted because it contains
 `$`. FormR verifies both forms of the value in constant time.
 
-**Building from source.** To run your own changes, or on an architecture the
-published image does not cover, build it under the tag `compose.yaml` expects.
-Built on the target machine, the image matches that machine's architecture:
+**Building from source.** To run your own changes, build it under the tag
+`compose.yaml` expects. Built on the target machine, the image matches that
+machine's architecture:
 
 ```sh
 docker build -t paluigi/formr:v0.1.0 .
@@ -313,9 +313,13 @@ files are compiled into the binary, so a restart is needed after changing them.
 both tags, and name the new version in `compose.yaml` and in this README:
 
 ```sh
-docker buildx build --platform linux/amd64 \
+docker buildx build --platform linux/amd64,linux/arm64 \
   -t paluigi/formr:v0.1.0 -t paluigi/formr:latest --push .
 ```
+
+On an amd64 machine the arm64 build runs under emulation and is slow. Docker's
+build cache keeps the compiled dependencies of both platforms for the next
+release.
 
 Built with Rust, axum, askama, sqlx, htmx, Pico CSS, the AWS SDK for S3,
 lettre, reqwest and rust_xlsxwriter. Pico CSS and htmx are bundled in the
