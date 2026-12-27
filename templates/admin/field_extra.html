@@ -1,9 +1,42 @@
-{% if field.field_type == "select" %}
-<label>Options
-  <textarea name="f_options" rows="3" placeholder="One option per line, or comma-separated">{{ field.options }}</textarea>
-</label>
-{% else if field.field_type == "file" %}
-<label class="check">
-  <input type="checkbox" name="f_multiple" {% if field.multiple %}checked{% endif %}> Allow several files
-</label>
+{#- The blocks stand on their own: a custom-validation field has both its
+    regular expression and a maximum length. -#}
+{% if field.has_extra() %}<div class="field-grid">
+  {% if field.is_choice_list() %}
+  <label>Options
+    <textarea name="f_options" rows="3" placeholder="One option per line">{{ field.options }}</textarea>
+  </label>
+  {% endif %}
+  {% if field.field_type == "file" %}
+  <label class="check">
+    <input type="checkbox" name="f_multiple" {% if field.multiple %}checked{% endif %}> Allow several files
+  </label>
+  {% endif %}
+  {% if field.field_type == "pattern" %}
+  {#- The limit mirrors `pattern::MAX_PATTERN_CHARS`. -#}
+  <label>Regular expression
+    <input name="f_pattern" value="{{ field.pattern }}" maxlength="200" autocomplete="off" spellcheck="false">
+  </label>
+  {% endif %}
+  {% if field.uses_max_length() %}
+  {#- The ceiling mirrors `models::MAX_FIELD_CHARS`. -#}
+  <label>Maximum length
+    <input type="number" name="f_max_length" value="{{ field.max_length }}" min="1" max="50000" step="1" placeholder="Default: {{ field.default_max_length() }} characters">
+  </label>
+  {% endif %}
+</div>
+{% endif %}
+{% if field.field_type == "pattern" %}
+<p><small>
+  The whole answer must match it, for example <code>[A-Z]{2}-\d{4}</code>.
+  Look-ahead and back-references are not supported. In browsers
+  <code>\w</code> and <code>\d</code> match ASCII characters only, so prefer
+  <code>[A-Za-z]</code> and <code>[0-9]</code>. The server checks every
+  answer again when the form is sent.
+</small></p>
+{% endif %}
+{% if field.uses_max_length() %}
+<p><small>
+  The most characters a visitor may type in this field. Leave it empty to
+  use the default. The server refuses anything longer.
+</small></p>
 {% endif %}

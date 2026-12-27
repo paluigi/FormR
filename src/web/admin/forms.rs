@@ -11,26 +11,21 @@ use crate::error::AppError;
 use crate::models::{FieldType, Form};
 use crate::repository;
 use crate::util::now;
-use crate::web::builder::{self, FieldDraft, FormDraft, FormInput, field_type_options};
-use crate::web::respond::{Html, Notice, is_htmx, redirect};
+use crate::web::builder::{self, FieldDraft, FormDraft, field_type_options};
+use crate::web::respond::{Csrf, Html, Notice, is_htmx, redirect};
 use crate::web::views::{
     AdminContext, FieldExtraView, FieldRowView, Flash, FormEditView, FormsListView,
 };
 
-/// Attempts made to find an unused form id.
-const ID_ATTEMPTS: usize = 3;
-
 /// `GET /admin/forms`
 pub async fn list(
     State(state): State<AppState>,
+    csrf: Csrf,
     notice: Notice,
 ) -> Result<Html<FormsListView<'static>>, AppError> {
     let forms = repository::list_forms(&state.db).await?;
     Ok(Html(FormsListView {
-        ctx: AdminContext {
-            active: "forms",
-            flash: notice.0,
-        },
+        ctx: AdminContext::new("forms", notice.0, &state, &csrf),
         forms,
     }))
 }
@@ -38,10 +33,12 @@ pub async fn list(
 /// `GET /admin/forms/new`
 pub async fn new(
     State(state): State<AppState>,
+    csrf: Csrf,
     notice: Notice,
 ) -> Result<Html<FormEditView<'static>>, AppError> {
     Ok(Html(editor(
         &state,
+        &csrf,
         None,
         FormDraft::blank(),
         Vec::new(),
@@ -53,18 +50,19 @@ pub async fn new(
 /// `POST /admin/forms`: creates a form from the editor.
 pub async fn create(
     State(state): State<AppState>,
+    csrf: Csrf,
     RawForm(body): RawForm,
 ) -> Result<Response, AppError> {
     let draft = FormDraft::from_pairs(&decode_form(&body));
     match builder::validate(&draft, None, state.storage.is_some()) {
         Ok(input) => {
-            let id = insert_new_form(&state, input).await?;
+            let id = state.create_form(input).await?;
             tracing::info!(form = %id, "form created");
             Ok(redirect(&format!("/admin/forms/{id}?saved=1"), false))
         }
         Err(errors) => Ok((
             StatusCode::UNPROCESSABLE_ENTITY,
-            Html(editor(&state, None, draft, errors, 0, None)?),
+            Html(editor(&state, &csrf, None, draft, errors, 0, None)?),
         )
             .into_response()),
     }
@@ -73,6 +71,7 @@ pub async fn create(
 /// `GET /admin/forms/{id}`: the editor plus the embed panel.
 pub async fn edit(
     State(state): State<AppState>,
+    csrf: Csrf,
     Path(form_id): Path<String>,
     notice: Notice,
 ) -> Result<Response, AppError> {
@@ -80,6 +79,7 @@ pub async fn edit(
     let count = repository::count_submissions(&state.db, &form.id).await?;
     Ok(Html(editor(
         &state,
+        &csrf,
         Some(&form),
         FormDraft::from_form(&form),
         Vec::new(),
@@ -92,6 +92,7 @@ pub async fn edit(
 /// `POST /admin/forms/{id}`: saves the editor.
 pub async fn update(
     State(state): State<AppState>,
+    csrf: Csrf,
     Path(form_id): Path<String>,
     RawForm(body): RawForm,
 ) -> Result<Response, AppError> {
@@ -112,6 +113,7 @@ pub async fn update(
             if !repository::update_form(&state.db, &form).await? {
                 return Err(AppError::NotFound);
             }
+            state.patterns.clear();
             tracing::info!(form = %form.id, "form updated");
             Ok(redirect(
                 &format!("/admin/forms/{}?saved=1", form.id),
@@ -122,23 +124,31 @@ pub async fn update(
             let count = repository::count_submissions(&state.db, &existing.id).await?;
             Ok((
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Html(editor(&state, Some(&existing), draft, errors, count, None)?),
+                Html(editor(
+                    &state,
+                    &csrf,
+                    Some(&existing),
+                    draft,
+                    errors,
+                    count,
+                    None,
+                )?),
             )
                 .into_response())
         }
     }
 }
 
-/// `POST|DELETE /admin/forms/{id}/delete`: removes a form and its submissions.
+/// `POST|DELETE /admin/forms/{id}/delete`: removes a form and its submissions,
+/// and the files they uploaded with them.
 pub async fn delete(
     State(state): State<AppState>,
     Path(form_id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    if !repository::delete_form(&state.db, &form_id).await? {
+    if !state.delete_form(&form_id).await? {
         return Err(AppError::NotFound);
     }
-    tracing::info!(form = %form_id, "form deleted");
     Ok(redirect("/admin/forms?deleted=1", is_htmx(&headers)))
 }
 
@@ -158,6 +168,10 @@ pub struct FieldExtraQuery {
     f_options: String,
     #[serde(default)]
     f_multiple: Option<String>,
+    #[serde(default)]
+    f_pattern: String,
+    #[serde(default)]
+    f_max_length: String,
 }
 
 /// `GET /admin/forms/field-extra`: the type-specific inputs of a row, swapped
@@ -172,6 +186,8 @@ pub async fn field_extra(
             field_type: query.f_type,
             options: query.f_options,
             multiple: query.f_multiple.is_some_and(|value| !value.is_empty()),
+            pattern: query.f_pattern,
+            max_length: query.f_max_length,
             ..FieldDraft::default()
         },
     })
@@ -180,6 +196,7 @@ pub async fn field_extra(
 /// Builds the editor page. `form` is `None` while creating.
 fn editor(
     state: &AppState,
+    csrf: &Csrf,
     form: Option<&Form>,
     draft: FormDraft,
     errors: Vec<String>,
@@ -202,10 +219,7 @@ fn editor(
     };
 
     Ok(FormEditView {
-        ctx: AdminContext {
-            active: "forms",
-            flash,
-        },
+        ctx: AdminContext::new("forms", flash, state, csrf),
         form_id,
         action,
         draft,
@@ -224,35 +238,6 @@ async fn load(state: &AppState, form_id: &str) -> Result<Form, AppError> {
     repository::get_form(&state.db, form_id)
         .await?
         .ok_or(AppError::NotFound)
-}
-
-/// Stores a new form under a fresh short id.
-async fn insert_new_form(state: &AppState, input: FormInput) -> Result<String, AppError> {
-    let timestamp = now();
-    // Ids are random; the very unlikely collision is retried, not surfaced.
-    for _ in 0..ID_ATTEMPTS {
-        let form = Form {
-            id: new_form_id(),
-            name: input.name.clone(),
-            fields: input.fields.clone(),
-            success_message: input.success_message.clone(),
-            notify_emails: input.notify_emails.clone(),
-            notify_telegram_ids: input.notify_telegram_ids.clone(),
-            created_at: timestamp.clone(),
-            updated_at: timestamp.clone(),
-        };
-        if repository::insert_form(&state.db, &form).await? {
-            return Ok(form.id);
-        }
-    }
-    Err(AppError::Internal(anyhow::anyhow!(
-        "could not allocate an unused form id"
-    )))
-}
-
-/// A short, URL-safe id: the first 16 hex digits of a UUID.
-fn new_form_id() -> String {
-    uuid::Uuid::new_v4().simple().to_string()[..16].to_owned()
 }
 
 /// Decodes a posted form body into ordered pairs.

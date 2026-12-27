@@ -5,6 +5,7 @@
 //! can be exercised without HTTP. [`web`] wires that logic into an Axum router;
 //! the binary is only responsible for process bootstrap.
 
+pub mod api;
 pub mod auth;
 pub mod client_ip;
 pub mod config;
@@ -13,10 +14,12 @@ pub mod embed;
 pub mod error;
 pub mod models;
 pub mod notify;
+pub mod pattern;
 pub mod rate_limit;
 pub mod repository;
 pub mod state;
 pub mod storage;
+pub mod totp;
 pub mod util;
 pub mod web;
 pub mod xlsx;

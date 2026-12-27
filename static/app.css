@@ -185,6 +185,7 @@ ul.files small {
 
 /* Compact buttons that sit in a row */
 td.actions a[role="button"],
+td.actions button,
 .row-actions button,
 .copy-row button,
 .test-row button,
@@ -288,12 +289,61 @@ fieldset.field-row {
   border: 1px solid var(--pico-muted-border-color);
   border-radius: var(--pico-border-radius);
 }
+.service h2,
 .service h3 {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.6rem;
+  margin-top: 0;
   margin-bottom: 0.3rem;
+}
+.service > form,
+.service > p {
+  margin-bottom: var(--pico-typography-spacing-vertical);
+}
+.service > :last-child {
+  margin-bottom: 0;
+}
+
+/* Two-factor authentication: the QR code, and the one-time codes that the
+   message at the top of the page hands out */
+.qr-setup {
+  margin-bottom: var(--pico-typography-spacing-vertical);
+}
+.qr {
+  display: block;
+  width: 13rem;
+  height: 13rem;
+  margin-bottom: var(--pico-typography-spacing-vertical);
+  image-rendering: pixelated;
+}
+/* As many columns of at least 8.5rem as fit, five at most: two rows on a
+   wide screen, two columns on a narrow one. No bullets, which would cost a
+   narrow screen its second column: each code sits in a box of its own. (The
+   theme marks the items, not the list.) */
+.backup-codes,
+.backup-codes li {
+  list-style: none;
+}
+.backup-codes {
+  margin-bottom: 0;
+  padding-left: 0;
+  columns: 8.5rem 5;
+  column-gap: 1rem;
+}
+.backup-codes code {
+  font-size: 1rem;
+  white-space: nowrap;
+}
+.flash .copy-row {
+  margin-bottom: 0;
+}
+.flash .copy-row input {
+  font-size: 0.9rem;
+}
+#api-keys .table-scroll {
+  margin-bottom: var(--pico-spacing);
 }
 .test-row {
   display: flex;
@@ -333,8 +383,50 @@ fieldset.field-row {
 .standalone input[type="file"] {
   font-size: 0.9rem;
 }
-.standalone label > input:not([type="checkbox"]):not([type="file"]),
+.standalone label > input:not([type="checkbox"]):not([type="radio"]),
 .standalone label > textarea,
 .standalone label > select {
   margin-top: 0.2rem;
+}
+
+/* One distance between fields, whatever the field. Pico gives text inputs a
+   bottom margin of their own, which their label keeps inside while a textarea
+   or a group lets it collapse; Pico also pulls a group up under the field
+   before it. The margins inside a field are dropped here, and the distance is
+   set once, below each field. */
+.standalone form[data-formr] > p,
+.standalone form[data-formr] > fieldset {
+  margin-top: 0;
+  margin-bottom: calc(var(--pico-spacing) * 2);
+}
+.standalone label > input:not([type="checkbox"]):not([type="radio"]),
+.standalone label > textarea,
+.standalone label > select {
+  margin-bottom: 0;
+}
+.standalone fieldset > label:last-of-type {
+  margin-bottom: 0;
+}
+
+/* The mark that flags a mandatory field, and the line that explains it */
+.standalone .formr-required {
+  color: var(--pico-del-color);
+}
+.standalone form[data-formr] > .formr-hint {
+  margin-bottom: var(--pico-spacing);
+  color: var(--pico-muted-color);
+  font-size: 0.9rem;
+}
+
+/* The message under a field that the server refused. A single input turns red
+   on its own, through Pico's [aria-invalid] styles; a group wears the colour
+   on its title. */
+.standalone .formr-error {
+  display: block;
+  margin-top: 0.3rem;
+  color: var(--pico-del-color);
+  font-size: 0.9rem;
+}
+.standalone fieldset.formr-invalid > legend {
+  color: var(--pico-del-color);
 }

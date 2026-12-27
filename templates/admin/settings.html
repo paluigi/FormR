@@ -1,5 +1,5 @@
 {% extends "admin/layout.html" %}
-{% block title %}Settings · FormR{% endblock %}
+{% block title %}Settings · {{ ctx.app_name }}{% endblock %}
 {% block content %}
 <h1>Settings</h1>
 
@@ -11,6 +11,7 @@
     <code>403</code>. <code>{{ app_origin }}</code> is always allowed.
   </p>
   <form method="post" action="/admin/settings">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
     <label for="allowed-origins">Origins</label>
     <textarea id="allowed-origins" name="allowed_origins" rows="6" placeholder="https://www.example.com">{{ allowed_origins }}</textarea>
     <button type="submit">Save settings</button>
@@ -34,5 +35,54 @@
     </p>
   </article>
   {% endfor %}
+</section>
+
+<section>
+  {% include "admin/twofactor.html" %}
+</section>
+
+<section>
+  {% include "admin/keys.html" %}
+</section>
+
+<section id="sessions">
+  <h2>Sessions</h2>
+  <p>
+    Every device that is logged in. A login ends by itself after 30 days, or
+    after 14 days without being used, and changing <code>ADMIN_PASSWORD</code>
+    ends all of them at once.
+  </p>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr><th>Started</th><th>Last seen</th><th>Address</th><th>Browser</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for session in sessions %}
+        <tr>
+          <td class="nowrap">{{ session.started }}</td>
+          <td class="nowrap">{{ session.last_seen }}</td>
+          <td class="nowrap">{{ session.ip }}</td>
+          <td{% if let Some(agent) = session.user_agent.as_ref() %} title="{{ agent }}"{% endif %}>
+            {{ session.browser }}
+            {% if session.current %}<span class="badge ok">This session</span>{% endif %}
+            {#- Only while two-factor authentication is on does a session wait for a code. -#}
+            {% if two_factor.enabled && !session.verified %}<span class="badge muted" title="Waiting for a two-factor code">No code yet</span>{% endif %}
+          </td>
+          <td class="actions">
+            <form method="post" action="/admin/settings/sessions/{{ session.id }}/revoke">
+              <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+              <button type="submit" class="outline">End</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" action="/admin/settings/sessions/revoke-all" class="row-actions">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <button type="submit" class="outline">End every other session</button>
+  </form>
 </section>
 {% endblock %}

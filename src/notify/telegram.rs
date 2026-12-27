@@ -5,6 +5,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde::Deserialize;
 
+use crate::util::escape_html;
+
 use super::{NotifyError, Payload, telegram_html};
 
 /// Telegram Bot API root.
@@ -12,9 +14,6 @@ const API_ROOT: &str = "https://api.telegram.org";
 
 /// Longest wait for one API call.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-
-/// Message sent from the settings page.
-const TEST_MESSAGE: &str = "FormR test: Telegram notifications are configured correctly.";
 
 /// Response body of `sendMessage`.
 #[derive(Deserialize)]
@@ -28,10 +27,12 @@ struct ApiResponse {
 pub struct TelegramChannel {
     client: reqwest::Client,
     token: String,
+    /// Name of the site, named in the test message.
+    app_name: String,
 }
 
 impl TelegramChannel {
-    pub fn new(token: &str) -> Result<Self, NotifyError> {
+    pub fn new(token: &str, app_name: &str) -> Result<Self, NotifyError> {
         let client = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .user_agent(concat!("FormR/", env!("CARGO_PKG_VERSION")))
@@ -40,6 +41,7 @@ impl TelegramChannel {
         Ok(Self {
             client,
             token: token.to_owned(),
+            app_name: app_name.to_owned(),
         })
     }
 
@@ -86,7 +88,10 @@ impl TelegramChannel {
 impl super::Channel for TelegramChannel {
     async fn deliver(&self, to: &str, payload: Payload<'_>) -> Result<(), NotifyError> {
         let text = match payload {
-            Payload::Test => TEST_MESSAGE.to_owned(),
+            Payload::Test => format!(
+                "{} test: Telegram notifications are configured correctly.",
+                escape_html(&self.app_name)
+            ),
             Payload::Submission(notification) => telegram_html(notification),
         };
         self.send(to, &text).await

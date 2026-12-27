@@ -75,4 +75,13 @@
       name.dataset.autofilled = 'true';
     }
   });
+
+  /* A group of checkboxes may be left empty, so it cannot be required. The
+     box sits outside the part that htmx swaps when the type changes. */
+  document.addEventListener('change', function (event) {
+    var select = event.target;
+    if (select.name !== 'f_type') return;
+    var required = select.closest('.field-row').querySelector('[name=f_required]');
+    if (required) required.disabled = select.value === 'checkboxes';
+  });
 })();

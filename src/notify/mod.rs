@@ -21,8 +21,15 @@ pub const PENDING: &str = "pending";
 /// Telegram rejects messages longer than this many characters.
 const TELEGRAM_LIMIT: usize = 4096;
 
+/// Most recipients one submission is sent to over one channel, whatever a
+/// form saved before the editor's limit says.
+pub const MAX_RECIPIENTS: usize = 10;
+
 /// Most characters of one field value that a notification includes.
 const VALUE_CHARS: usize = 1000;
+
+/// Most characters a whole notification may have.
+const BODY_LIMIT: usize = 100_000;
 
 /// Longest status string stored on a submission.
 const MAX_STATUS_CHARS: usize = 500;
@@ -99,13 +106,13 @@ impl Notifier {
         DeliveryStatus {
             email: deliver(
                 self.email.as_deref(),
-                &notification.form.notify_emails,
+                first(&notification.form.notify_emails),
                 Payload::Submission(notification),
             )
             .await,
             telegram: deliver(
                 self.telegram.as_deref(),
-                &notification.form.notify_telegram_ids,
+                first(&notification.form.notify_telegram_ids),
                 Payload::Submission(notification),
             )
             .await,
@@ -120,6 +127,11 @@ impl Notifier {
             Target::Telegram => deliver(self.telegram.as_deref(), &recipients, Payload::Test).await,
         }
     }
+}
+
+/// The first [`MAX_RECIPIENTS`] of a list, however long the list is.
+fn first(recipients: &[String]) -> &[String] {
+    recipients.get(..MAX_RECIPIENTS).unwrap_or(recipients)
 }
 
 /// Sends to every recipient and returns the status to store:
@@ -177,7 +189,7 @@ pub fn plain_body(notification: &Notification<'_>) -> String {
         lines.push(format!(
             "{}: {}",
             field.label,
-            value_of(notification, field)
+            truncate(&value_of(notification, field), VALUE_CHARS)
         ));
     }
     if !notification.files.is_empty() {
@@ -186,14 +198,16 @@ pub fn plain_body(notification: &Notification<'_>) -> String {
         for file in notification.files {
             lines.push(format!(
                 "  - {} ({})",
-                file.original_name,
+                truncate(&file.original_name, VALUE_CHARS),
                 human_size(file.size_bytes)
             ));
         }
     }
     lines.push(String::new());
     lines.push(format!("View submission: {}", notification.link));
-    lines.join("\n")
+    // Bounded twice over: each value on its own, and the whole together, the
+    // ellipsis of a cut included in the limit.
+    truncate(&lines.join("\n"), BODY_LIMIT - 1).into_owned()
 }
 
 /// HTML rendering used by Telegram, always within the API's length limit.
@@ -362,6 +376,8 @@ mod tests {
                     placeholder: None,
                     options: Vec::new(),
                     multiple: false,
+                    pattern: None,
+                    max_length: None,
                 },
                 Field {
                     name: "newsletter".into(),
@@ -371,6 +387,8 @@ mod tests {
                     placeholder: None,
                     options: Vec::new(),
                     multiple: false,
+                    pattern: None,
+                    max_length: None,
                 },
             ],
             success_message: String::new(),
@@ -467,6 +485,93 @@ mod tests {
             body,
             "New submission via \"Contact <us>\"\n\nYour name: Jane & Joe\nNewsletter: (not provided)\n\nAttachments:\n  - cv.pdf (1.5 KB)\n\nView submission: https://forms.example.com/admin/submissions/s1"
         );
+    }
+
+    #[test]
+    fn the_plain_body_is_bounded_value_by_value_and_whole() {
+        let form = make_form("", "");
+        let long = "é".repeat(VALUE_CHARS + 500);
+        let data = BTreeMap::from([
+            ("name".to_owned(), long.clone()),
+            ("newsletter".to_owned(), "x".repeat(10)),
+        ]);
+        let files = [FileMeta {
+            field_name: "cv".into(),
+            original_name: "f".repeat(VALUE_CHARS + 300),
+            s3_key: "k".into(),
+            content_type: None,
+            size_bytes: 1,
+        }];
+        let body = plain_body(&Notification {
+            form: &form,
+            data: &data,
+            files: &files,
+            link: "https://forms.example.com/s/1",
+        });
+        let cut = format!("{}…", "é".repeat(VALUE_CHARS));
+        assert!(body.contains(&format!("Your name: {cut}")), "{body}");
+        assert!(
+            body.contains(&format!("  - {}… (1 B)", "f".repeat(VALUE_CHARS))),
+            "{body}"
+        );
+        assert!(body.contains("Newsletter: xxxxxxxxxx"));
+        assert!(!body.contains(&"x".repeat(11)));
+
+        // Forty fields of a thousand characters each are under the body's
+        // limit; a form name and labels that long are not what carries it
+        // over, the link is. The whole is cut all the same.
+        let many: Vec<Field> = (0..40)
+            .map(|index| Field::new(&format!("f{index}"), "L", crate::models::FieldType::Text))
+            .collect();
+        let form = Form {
+            fields: many,
+            name: "n".repeat(120),
+            ..form
+        };
+        let data: BTreeMap<String, String> = (0..40)
+            .map(|index| (format!("f{index}"), "v".repeat(VALUE_CHARS + 5)))
+            .collect();
+        let body = plain_body(&Notification {
+            form: &form,
+            data: &data,
+            files: &[],
+            link: &"l".repeat(60_000),
+        });
+        assert!(
+            body.chars().count() <= BODY_LIMIT,
+            "{}",
+            body.chars().count()
+        );
+        assert!(body.ends_with('…'));
+    }
+
+    #[tokio::test]
+    async fn no_more_than_ten_recipients_are_sent_to_per_channel() {
+        let channel = Arc::new(RecordingChannel::new());
+        let notifier = Notifier {
+            email: Some(channel.clone()),
+            telegram: Some(channel.clone()),
+        };
+        let emails: Vec<String> = (0..13).map(|i| format!("e{i}@example.com")).collect();
+        let chats: Vec<String> = (0..12).map(|i| i.to_string()).collect();
+        let form = Form {
+            notify_emails: emails,
+            notify_telegram_ids: chats,
+            ..make_form("", "")
+        };
+        let status = notifier
+            .deliver(&notification(&form, &BTreeMap::new(), "x"))
+            .await;
+        assert_eq!(
+            (status.email, status.telegram),
+            ("sent".into(), "sent".into())
+        );
+        let sent = channel.recorded();
+        assert_eq!(sent.len(), 20, "ten over each channel");
+        assert_eq!(sent[0].0, "e0@example.com");
+        assert_eq!(sent[9].0, "e9@example.com");
+        assert_eq!(sent[10].0, "0");
+        assert_eq!(sent[19].0, "9");
     }
 
     #[test]

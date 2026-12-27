@@ -18,22 +18,40 @@ services:
       # Public address of the app, exactly as visitors reach it, without a
       # trailing slash. With https the session cookie is marked Secure.
       APP_URL: ${APP_URL:?set APP_URL in .env, for example https://forms.example.com}
+      # Name of the site, shown in the navigation, in page titles and in test
+      # messages. At most 60 characters; blank means FormR.
+      APP_NAME: ${APP_NAME:-FormR}
       # Port inside the container; NPM forwards to formr:<PORT>.
       PORT: ${PORT:-8080}
       # SQLite database. Keep it on the /data volume.
       DATABASE_URL: ${DATABASE_URL:-sqlite:///data/forms.db?mode=rwc}
-      # Admin login. The password is used as given unless it starts with
-      # $argon2, in which case it is an Argon2id hash from
-      # `docker compose run --rm formr --hash-password`.
+      # Admin login. The password is used as given: at least 12 characters,
+      # and not a placeholder such as "change-me", which the app refuses to
+      # start with. Or it is an Argon2id hash from
+      # `docker compose run --rm formr --hash-password`, which then starts
+      # with $argon2.
       ADMIN_USERNAME: ${ADMIN_USERNAME:?set ADMIN_USERNAME in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       # Random string of at least 32 characters (`openssl rand -hex 32`).
-      # Changing it signs every browser out.
+      # Logins live in the database; this keys the security tokens of open
+      # pages, so changing it makes pages opened before fail their next
+      # change until reloaded.
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
       # Largest accepted request body, in megabytes.
       MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-25}
       # Submissions accepted per minute and per IP address.
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-10}
+      # Requests accepted per minute and per API key (the JSON API under
+      # /api/v1).
+      API_RATE_LIMIT_PER_MINUTE: ${API_RATE_LIMIT_PER_MINUTE:-120}
+      # Reverse proxies whose forwarded headers (X-Forwarded-For, X-Real-IP)
+      # may be believed: addresses or ranges, comma-separated. Proxies on
+      # private, loopback and link-local addresses are believed by default,
+      # which covers NPM on the shared Docker network. List a proxy's public
+      # address here when it reaches FormR over the internet; from anybody
+      # else, those headers are ignored and the connection's own address
+      # counts.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       # Log verbosity (RUST_LOG syntax).
       RUST_LOG: ${RUST_LOG:-info,tower_http=warn}
 
@@ -67,9 +85,20 @@ services:
       - formr-data:/data
     networks:
       - mycloud
-    # Checks that the server accepts connections; needs no extra tools.
+    # The container cannot write outside the /data volume and a small in-memory
+    # /tmp, drops every capability, and can gain no privilege.
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Asks the server itself whether it is up and can reach its database. The
+    # check speaks to the server from inside the container and needs no tools
+    # beyond the image.
     healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${PORT:-8080}"]
+      test: ["CMD", "formr", "--healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -1,18 +1,26 @@
 {% extends "base.html" %}
 {% block head %}
+  {#- No inline style is allowed on these pages, so htmx is told not to add its
+      own for the request indicators, which nothing here uses. -#}
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/app.js" defer></script>
 {% endblock %}
+{#- Every request htmx makes from an admin page carries the session's CSRF
+    token, through `hx-headers`, which htmx inherits from the body. Plain
+    forms carry it in a hidden field of their own. -#}
+{% block body_attributes %} hx-headers='{"X-CSRF-Token": "{{ ctx.csrf }}"}'{% endblock %}
 {% block body %}
 <nav class="container">
   <ul>
-    <li><strong><a href="/admin/forms" class="brand">FormR</a></strong></li>
+    <li><strong><a href="/admin/forms" class="brand">{{ ctx.app_name }}</a></strong></li>
   </ul>
   <ul>
     <li><a href="/admin/forms" {% if ctx.active == "forms" %}aria-current="page"{% endif %}>Forms</a></li>
     <li><a href="/admin/settings" {% if ctx.active == "settings" %}aria-current="page"{% endif %}>Settings</a></li>
     <li>
       <form method="post" action="/logout">
+        <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
         <button type="submit" class="outline">Log out</button>
       </form>
     </li>
@@ -20,7 +28,23 @@
 </nav>
 <main class="container">
 {% if let Some(flash) = ctx.flash.as_ref() %}
-  <div class="flash {{ flash.kind.css_class() }}" role="{{ flash.kind.role() }}">{{ flash.message }}</div>
+  <div class="flash {{ flash.kind.css_class() }}" role="{{ flash.kind.role() }}">
+    {{ flash.message }}
+    {% if let Some(note) = flash.note.as_ref() %}<p>{{ note }}</p>{% endif %}
+    {#- One-time codes are listed right here, at the top of the page, the once they are issued. -#}
+    {% if !flash.codes.is_empty() %}
+    <ul class="backup-codes">
+      {% for code in flash.codes %}<li><code>{{ code }}</code></li>{% endfor %}
+    </ul>
+    {% endif %}
+    {#- So is a secret handed out once, such as a new API key, in a field that copies it. -#}
+    {% if let Some(secret) = flash.secret.as_ref() %}
+    <div class="copy-row">
+      <input id="new-secret" value="{{ secret }}" readonly aria-label="The secret, to copy">
+      <button type="button" class="outline copy" data-target="new-secret">Copy</button>
+    </div>
+    {% endif %}
+  </div>
 {% endif %}
 {% block content %}{% endblock %}
 </main>

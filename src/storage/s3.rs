@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use aws_sdk_s3::presigning::PresigningConfig;
 use aws_sdk_s3::primitives::ByteStream;
 
-use super::{ObjectStore, StoreError};
+use super::{ATTACHMENT, ObjectStore, STORED_CONTENT_TYPE, StoreError, download_disposition};
 use crate::config::S3Config;
 
 /// Gives up on a single storage operation after this long, so a slow or
@@ -52,29 +52,29 @@ impl S3Store {
 
 #[async_trait]
 impl ObjectStore for S3Store {
-    async fn put(
-        &self,
-        key: &str,
-        body: Vec<u8>,
-        content_type: Option<&str>,
-    ) -> Result<(), StoreError> {
-        let mut request = self
-            .client
+    async fn put(&self, key: &str, body: Vec<u8>) -> Result<(), StoreError> {
+        self.client
             .put_object()
             .bucket(&self.bucket)
             .key(key)
-            .body(ByteStream::from(body));
-        if let Some(content_type) = content_type {
-            request = request.content_type(content_type);
-        }
-        request
+            .body(ByteStream::from(body))
+            // Whatever the visitor's browser said the file was, it is stored
+            // as something no browser will ever show.
+            .content_type(STORED_CONTENT_TYPE)
+            .content_disposition(ATTACHMENT)
+            .cache_control("private, no-store")
             .send()
             .await
             .map(|_| ())
             .map_err(|err| StoreError::new(&format!("cannot upload {key}"), err))
     }
 
-    async fn presign_get(&self, key: &str, expires: Duration) -> Result<String, StoreError> {
+    async fn presign_get(
+        &self,
+        key: &str,
+        download_name: &str,
+        expires: Duration,
+    ) -> Result<String, StoreError> {
         let config = PresigningConfig::expires_in(expires)
             .map_err(|err| StoreError::new("invalid presign expiry", err))?;
         let request = self
@@ -82,9 +82,24 @@ impl ObjectStore for S3Store {
             .get_object()
             .bucket(&self.bucket)
             .key(key)
+            // Said again on the link, so that an object stored by an older
+            // version of the app, with its original type, is saved too.
+            .response_content_type(STORED_CONTENT_TYPE)
+            .response_content_disposition(download_disposition(download_name))
             .presigned(config)
             .await
             .map_err(|err| StoreError::new(&format!("cannot presign {key}"), err))?;
         Ok(request.uri().to_owned())
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), StoreError> {
+        self.client
+            .delete_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map(|_| ())
+            .map_err(|err| StoreError::new(&format!("cannot delete {key}"), err))
     }
 }

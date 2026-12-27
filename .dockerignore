@@ -2,6 +2,8 @@
 .git
 target
 tests
+.github
+.zcode
 .env
 .env.*
 !.env.example

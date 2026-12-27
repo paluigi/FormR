@@ -1,5 +1,5 @@
 {% extends "admin/layout.html" %}
-{% block title %}{% if form_id.is_some() %}Edit {{ draft.name }}{% else %}New form{% endif %} · FormR{% endblock %}
+{% block title %}{% if form_id.is_some() %}Edit {{ draft.name }}{% else %}New form{% endif %} · {{ ctx.app_name }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <h1>{% if form_id.is_some() %}Edit form{% else %}New form{% endif %}</h1>
@@ -16,6 +16,7 @@
 {% endif %}
 
 <form method="post" action="{{ action }}" class="stack">
+  <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
   <label for="form-name">Form name
     <input id="form-name" name="name" value="{{ draft.name }}" maxlength="120" required>
   </label>

@@ -1,14 +1,17 @@
 //! Shared harness for the integration tests: the real application on a
-//! temporary SQLite database, driven one request at a time.
+//! temporary SQLite database, driven one request at a time. Each test binary
+//! is compiled with all of it and uses a part of it.
+#![allow(dead_code)]
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::http::{Request, header};
 use axum::response::Response;
 use formr::storage::ObjectStore;
 use formr::storage::memory::MemoryStore;
+use formr::web::respond::CSRF_FIELD;
 use formr::{AppState, config::AppConfig};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
@@ -27,6 +30,8 @@ pub const FORM: &str = "application/x-www-form-urlencoded";
 pub struct TestApp {
     pub state: AppState,
     router: axum::Router,
+    /// Cookie and CSRF token of the last [`TestApp::login`].
+    session: Mutex<Option<(String, String)>>,
     /// Keeps the database directory alive for as long as the app exists.
     _dir: tempfile::TempDir,
 }
@@ -40,7 +45,7 @@ impl TestApp {
         let config = AppConfig::from_lookup(|key| match key {
             "DATABASE_URL" => Some(database_url.clone()),
             "ADMIN_USERNAME" => Some(setting(values, key, "luigi")),
-            "ADMIN_PASSWORD" => Some(setting(values, key, "hunter2")),
+            "ADMIN_PASSWORD" => Some(setting(values, key, "hunter2-hunter2")),
             "SESSION_SECRET" => Some(setting(values, key, "0123456789abcdef0123456789abcdef")),
             _ => values
                 .iter()
@@ -54,6 +59,7 @@ impl TestApp {
         Self {
             state,
             router,
+            session: Mutex::new(None),
             _dir: dir,
         }
     }
@@ -86,18 +92,71 @@ impl TestApp {
     }
 
     /// Signs in with the default credentials and returns the cookie to reuse.
+    ///
+    /// The session's CSRF token is kept as well, so that [`TestRequest::session`]
+    /// can send the way an admin page does.
     pub async fn login(&self) -> String {
         let response = self
-            .send(post("/login", "username=luigi&password=hunter2", FORM))
+            .send(post(
+                "/login",
+                "username=luigi&password=hunter2-hunter2",
+                FORM,
+            ))
             .await;
         assert_eq!(response.status(), axum::http::StatusCode::SEE_OTHER);
-        cookie_of(&response).expect("session cookie")
+        let cookie = cookie_of(&response).expect("session cookie");
+        let csrf = self.csrf(&cookie).await;
+        *self.session() = Some((cookie.clone(), csrf));
+        cookie
+    }
+
+    /// The CSRF token that the admin pages hand to `cookie`.
+    pub async fn csrf(&self, cookie: &str) -> String {
+        let page = text(self.send(get("/admin/forms").cookie(cookie)).await).await;
+        csrf_token_of(&page).expect("the admin page carries a CSRF token")
+    }
+
+    /// The origin this app is served from. A browser sends it with every
+    /// state-changing request it makes from the app's own pages.
+    pub fn origin(&self) -> String {
+        self.state.config.app_url.origin().ascii_serialization()
+    }
+
+    fn session(&self) -> std::sync::MutexGuard<'_, Option<(String, String)>> {
+        self.session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Makes an API key on the Settings page, as the admin does, and hands
+    /// it back. The admin is signed in first.
+    pub async fn make_key(&self, name: &str, read_only: bool) -> String {
+        self.login().await;
+        let access = if read_only { "readonly" } else { "full" };
+        let response = self
+            .send(
+                post(
+                    "/admin/settings/keys",
+                    form_body(&[
+                        ("name", name),
+                        ("access", access),
+                        ("password", "hunter2-hunter2"),
+                    ]),
+                    FORM,
+                )
+                .session(self),
+            )
+            .await;
+        let status = response.status();
+        let page = text(response).await;
+        assert_eq!(status, axum::http::StatusCode::OK, "{page}");
+        handed_out_secret(&page).expect("the page hands the key out, the once")
     }
 
     /// Creates a form through the editor and returns its id.
-    pub async fn create_form(&self, cookie: &str, body: &str) -> String {
+    pub async fn create_form(&self, _cookie: &str, body: &str) -> String {
         let response = self
-            .send(post("/admin/forms", body, FORM).cookie(cookie))
+            .send(post("/admin/forms", body, FORM).session(self))
             .await;
         assert_eq!(
             response.status(),
@@ -160,6 +219,29 @@ pub fn options(uri: impl Into<String>) -> TestRequest {
     }
 }
 
+/// A request the way a program sends one to the API: with its key.
+pub fn api(method: &'static str, uri: impl Into<String>, key: &str) -> TestRequest {
+    request(method, uri).bearer(key)
+}
+
+/// A JSON request with an API key; without a body when `body` is `None`.
+pub fn api_json(
+    method: &'static str,
+    uri: impl Into<String>,
+    key: &str,
+    body: Option<&serde_json::Value>,
+) -> TestRequest {
+    TestRequest {
+        body: body.map(|value| {
+            (
+                serde_json::to_vec(value).expect("JSON that can be written"),
+                "application/json".to_owned(),
+            )
+        }),
+        ..api(method, uri, key)
+    }
+}
+
 /// A request with any method, the way htmx sends one: without a body for
 /// safe methods, with an empty form body otherwise.
 pub fn request(method: &'static str, uri: impl Into<String>) -> TestRequest {
@@ -179,8 +261,27 @@ impl TestRequest {
         self
     }
 
+    /// Sends the request the way an admin page does: with the session's
+    /// cookie, its CSRF token in the header htmx uses, and the app's origin.
+    pub fn session(self, app: &TestApp) -> Self {
+        let (cookie, csrf) = app
+            .session()
+            .clone()
+            .expect("log in before making a request with a session");
+        self.cookie(&cookie)
+            .header("x-csrf-token", csrf)
+            .header("origin", app.origin())
+    }
+
     pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Self {
         self.headers.push((name, value.into()));
+        self
+    }
+
+    /// With an API key in the header a program sends it in.
+    pub fn bearer(mut self, key: &str) -> Self {
+        self.headers
+            .push(("authorization", format!("Bearer {key}")));
         self
     }
 
@@ -218,6 +319,12 @@ pub async fn bytes(response: Response) -> Vec<u8> {
         .to_vec()
 }
 
+/// A JSON body, failing with the text when it is not one.
+pub async fn json(response: Response) -> serde_json::Value {
+    let body = text(response).await;
+    serde_json::from_str(&body).unwrap_or_else(|error| panic!("not JSON ({error}): {body}"))
+}
+
 /// Value of a response header, or an empty string when absent.
 pub fn header_value(response: &Response, name: &str) -> String {
     response
@@ -240,6 +347,24 @@ pub fn cookie_of(response: &Response) -> Option<String> {
             .trim()
             .to_owned(),
     )
+}
+
+/// A secret a page hands out in its copy field, such as a new API key.
+pub fn handed_out_secret(page: &str) -> Option<String> {
+    page.split_once(r#"id="new-secret" value=""#)
+        .map(|(_, rest)| rest.split('"').next().unwrap_or_default().to_owned())
+        .filter(|secret| !secret.is_empty())
+}
+
+/// The CSRF token in the hidden field that every admin form carries.
+pub fn csrf_token_of(page: &str) -> Option<String> {
+    let marker = format!(r#"name="{CSRF_FIELD}" value=""#);
+    let after = page.split_once(&marker)?.1;
+    after
+        .split('"')
+        .next()
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
 }
 
 /// Encodes ordered form pairs the way a browser posts them.

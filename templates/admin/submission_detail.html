@@ -1,9 +1,10 @@
 {% extends "admin/layout.html" %}
-{% block title %}Submission · FormR{% endblock %}
+{% block title %}Submission · {{ ctx.app_name }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <h1>Submission</h1>
-  <form method="post" action="/admin/submissions/{{ id }}/delete" hx-delete="/admin/submissions/{{ id }}/delete" hx-confirm="Delete this submission? Its uploaded files stay in storage.">
+  <form method="post" action="/admin/submissions/{{ id }}/delete" hx-delete="/admin/submissions/{{ id }}/delete" hx-confirm="Delete this submission? Its uploaded files are deleted with it.">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
     <button type="submit" class="secondary">Delete submission</button>
   </form>
 </div>

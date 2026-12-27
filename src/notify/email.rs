@@ -13,13 +13,12 @@ use crate::config::SmtpConfig;
 /// Longest wait for a single SMTP command.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Subject of the message sent from the settings page.
-const TEST_SUBJECT: &str = "FormR test email";
-
 /// Sends notification emails through a configured SMTP relay.
 pub struct EmailChannel {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     sender: Mailbox,
+    /// Name of the site, named in the test message.
+    app_name: String,
 }
 
 impl EmailChannel {
@@ -27,7 +26,7 @@ impl EmailChannel {
     ///
     /// Port 465-style implicit TLS and STARTTLS are both supported; a relay
     /// without either is refused, since credentials would travel in clear.
-    pub fn new(config: &SmtpConfig) -> Result<Self, NotifyError> {
+    pub fn new(config: &SmtpConfig, app_name: &str) -> Result<Self, NotifyError> {
         let mut builder = if config.secure {
             AsyncSmtpTransport::<Tokio1Executor>::relay(&config.host)
         } else {
@@ -45,6 +44,7 @@ impl EmailChannel {
         Ok(Self {
             transport: builder.build(),
             sender,
+            app_name: app_name.to_owned(),
         })
     }
 
@@ -65,10 +65,12 @@ impl super::Channel for EmailChannel {
         let message = match payload {
             Payload::Test => self.message(
                 to,
-                TEST_SUBJECT,
-                "This is a test message from FormR. Receiving it means SMTP is configured \
-                 correctly.\n"
-                    .to_owned(),
+                &format!("{} test email", self.app_name),
+                format!(
+                    "This is a test message from {}. Receiving it means SMTP is configured \
+                     correctly.\n",
+                    self.app_name
+                ),
             )?,
             Payload::Submission(notification) => self.message(
                 to,

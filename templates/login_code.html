@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Two-factor code · {{ app_name }}{% endblock %}
+{% block body %}
+<main class="container login">
+  <article>
+    <h1>{{ app_name }}</h1>
+    <p>Enter the code your authenticator app shows, or a backup code.</p>
+    {% if let Some(error) = error.as_ref() %}
+    <div class="flash err" role="alert">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="/login/code">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label for="code">Code
+        <input id="code" name="code" autocomplete="one-time-code" maxlength="20" required autofocus>
+      </label>
+      <button type="submit">Continue</button>
+    </form>
+  </article>
+</main>
+{% endblock %}

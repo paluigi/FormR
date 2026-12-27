@@ -1,0 +1,23 @@
+# One pull request a week per kind of dependency, so that updates are seen
+# before they are needed: the crate's dependencies, the GitHub Actions the
+# workflow uses, and the base images of the Dockerfile.
+
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

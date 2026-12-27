@@ -2,9 +2,11 @@
 
 use askama::Template;
 
+use crate::AppState;
 use crate::models::Form;
 use crate::repository::FormSummary;
 use crate::web::builder::{FieldDraft, FieldTypeOption, FormDraft};
+use crate::web::respond::Csrf;
 
 /// Everything the admin layout needs to draw the navigation.
 #[derive(Debug, Clone)]
@@ -12,6 +14,27 @@ pub struct AdminContext<'a> {
     /// Navigation item to highlight: `forms` or `settings`.
     pub active: &'a str,
     pub flash: Option<Flash>,
+    /// Name of the site, shown in the navigation and in the title.
+    pub app_name: String,
+    /// CSRF token of the session, for htmx and for every form on the page.
+    pub csrf: String,
+}
+
+impl AdminContext<'_> {
+    /// Context of an admin page served to the session behind `csrf`.
+    pub fn new(
+        active: &'static str,
+        flash: Option<Flash>,
+        state: &AppState,
+        csrf: &Csrf,
+    ) -> AdminContext<'static> {
+        AdminContext {
+            active,
+            flash,
+            app_name: state.config.app_name.clone(),
+            csrf: csrf.0.clone(),
+        }
+    }
 }
 
 /// One-off message shown after a redirect.
@@ -43,6 +66,14 @@ impl FlashKind {
 pub struct Flash {
     pub kind: FlashKind,
     pub message: String,
+    /// A line under the message that says what to do with what follows it.
+    note: Option<String>,
+    /// One-time codes handed out with the message. The layout lists them
+    /// under it, the once they are issued.
+    codes: Vec<String>,
+    /// A secret handed out with the message, the once it is made, in a field
+    /// that copies it.
+    secret: Option<String>,
 }
 
 impl Flash {
@@ -50,6 +81,9 @@ impl Flash {
         Self {
             kind: FlashKind::Success,
             message: message.into(),
+            note: None,
+            codes: Vec::new(),
+            secret: None,
         }
     }
 
@@ -57,7 +91,30 @@ impl Flash {
         Self {
             kind: FlashKind::Error,
             message: message.into(),
+            note: None,
+            codes: Vec::new(),
+            secret: None,
         }
+    }
+
+    /// The same message with one-time codes under it, at the top of the page
+    /// where nothing has to be scrolled to see them.
+    pub fn with_codes(mut self, codes: Vec<String>) -> Self {
+        self.note = Some(
+            "Keep these one-time codes somewhere safe: each one lets you sign in once \
+             without the app. They are not shown again."
+                .to_owned(),
+        );
+        self.codes = codes;
+        self
+    }
+
+    /// The same message with a secret under it, at the top of the page, in a
+    /// field that copies it. It is not shown a second time.
+    pub fn with_secret(mut self, secret: String, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self.secret = Some(secret);
+        self
     }
 }
 
@@ -108,6 +165,20 @@ pub struct LoginView {
     pub error: Option<String>,
     /// Path to continue to after logging in.
     pub next: String,
+    /// Name of the site.
+    pub app_name: String,
+}
+
+/// Second step of the sign-in, when two-factor authentication is on: the code
+/// of an authenticator app, or a backup code.
+#[derive(Template)]
+#[template(path = "login_code.html")]
+pub struct LoginCodeView {
+    pub error: Option<String>,
+    /// Path to continue to once the code is accepted.
+    pub next: String,
+    /// Name of the site.
+    pub app_name: String,
 }
 
 /// Standalone page for a form that is shared by link.
@@ -119,6 +190,8 @@ pub struct StandaloneView {
     pub markup: String,
     /// Rendered `embed/script.js`.
     pub script: String,
+    /// Name of the site, for the title.
+    pub app_name: String,
 }
 
 /// Error page for failed HTML requests.
@@ -229,7 +302,8 @@ pub struct SubmissionDetailView<'a> {
     pub telegram: Badge,
 }
 
-/// Settings: allowed origins and the state of each optional service.
+/// Settings: allowed origins, the state of each optional service,
+/// two-factor authentication, API keys, and the live logins.
 #[derive(Template)]
 #[template(path = "admin/settings.html")]
 pub struct SettingsView<'a> {
@@ -237,8 +311,109 @@ pub struct SettingsView<'a> {
     pub allowed_origins: String,
     pub app_origin: String,
     pub services: Vec<ServiceCard>,
+    /// Two-factor authentication, as the page shows it right now.
+    pub two_factor: TwoFactorCard,
+    /// The API keys, as the page shows them right now.
+    pub keys: KeysCard,
+    /// Address the API is called at on this instance.
+    pub api_base: String,
+    /// Every live session, the one viewing the page included.
+    pub sessions: Vec<SessionRow>,
     /// Outcome of the last "send test" request when the page re-rendered.
     pub test_result: Option<TestResult>,
+}
+
+/// The API keys card of the settings page.
+#[derive(Debug, Clone, Default)]
+pub struct KeysCard {
+    /// Every key, newest first.
+    pub keys: Vec<KeyRow>,
+    /// Why the last request on this card was refused.
+    pub error: Option<String>,
+    /// What was typed in the form when a request on it was refused, so that
+    /// it does not have to be typed again. Never the password.
+    pub draft: KeyDraft,
+}
+
+/// The making of a key, as typed.
+#[derive(Debug, Clone, Default)]
+pub struct KeyDraft {
+    pub name: String,
+    /// `full` or `readonly`; anything else shows the read-only choice.
+    pub access: String,
+}
+
+/// An API key as the settings page lists it: never the key itself, only the
+/// characters that tell it from another.
+#[derive(Debug, Clone)]
+pub struct KeyRow {
+    /// Hash of the key, which names it in the revoke link.
+    pub id: String,
+    pub name: String,
+    /// The key's first characters, with an ellipsis.
+    pub prefix: String,
+    /// Whether the key can read, but change nothing.
+    pub read_only: bool,
+    pub created: DayAndTime,
+    /// Empty until the key was first used.
+    pub last_used: Option<DayAndTime>,
+}
+
+/// A moment as a crowded table shows it: the day, and the time under it.
+#[derive(Debug, Clone)]
+pub struct DayAndTime {
+    pub day: String,
+    pub clock: String,
+}
+
+/// The two-factor card of the settings page. What it shows depends on where
+/// the set-up stands, and on what the last request on it revealed.
+#[derive(Debug, Clone, Default)]
+pub struct TwoFactorCard {
+    /// On, once the code confirming the secret was given.
+    pub enabled: bool,
+    /// The QR code, as the address of an `<img>`: while a set-up waits to be
+    /// confirmed, and after the admin asked to see it again.
+    pub qr: Option<String>,
+    /// The secret in base32, for an app that cannot scan. Shown with the code.
+    pub secret: Option<String>,
+    /// Why the last request on this card was refused.
+    pub error: Option<String>,
+}
+
+impl TwoFactorCard {
+    /// The card with nothing revealed and nothing to say.
+    pub fn blank() -> Self {
+        Self::default()
+    }
+
+    /// The card with the QR code and the secret on it, ready to be scanned.
+    pub fn revealing(self, qr: String, secret: &str) -> Self {
+        Self {
+            qr: Some(qr),
+            secret: Some(secret.to_owned()),
+            ..self
+        }
+    }
+}
+
+/// A live login, as the settings page lists it.
+#[derive(Debug, Clone)]
+pub struct SessionRow {
+    /// Hash of its token, which names it in the revoke link.
+    pub id: String,
+    pub started: String,
+    pub last_seen: String,
+    /// Empty when the address was not known.
+    pub ip: String,
+    /// What the browser called itself, in a word or two.
+    pub browser: String,
+    /// The whole `User-Agent`, for a tooltip.
+    pub user_agent: Option<String>,
+    /// Whether this is the session the page is viewed from.
+    pub current: bool,
+    /// Whether it gave its second factor; it may be waiting for one.
+    pub verified: bool,
 }
 
 /// How one optional service is doing and how to probe it.

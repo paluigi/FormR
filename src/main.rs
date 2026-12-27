@@ -1,7 +1,8 @@
 //! Process bootstrap for the FormR server.
 
-use std::io::{IsTerminal, Read};
+use std::io::{IsTerminal, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use formr::{AppState, auth, config::AppConfig, web};
@@ -12,7 +13,10 @@ fn main() -> anyhow::Result<()> {
     match args.first().map(String::as_str) {
         None => {}
         Some("--hash-password") => return hash_password_command(args.get(1).map(String::as_str)),
-        Some(other) => bail!("unknown argument {other:?}; supported: --hash-password [PASSWORD]"),
+        Some("--healthcheck") => return healthcheck_command(),
+        Some(other) => bail!(
+            "unknown argument {other:?}; supported: --hash-password [PASSWORD], --healthcheck"
+        ),
     }
 
     init_tracing();
@@ -71,6 +75,46 @@ fn init_tracing() {
         .with_env_filter(filter)
         .with_target(false)
         .init();
+}
+
+/// `formr --healthcheck` asks the server on this host whether it is up and can
+/// reach its database, and exits with its answer.
+///
+/// It speaks plain HTTP over a socket itself, so that the image needs no curl
+/// or wget for its health check.
+fn healthcheck_command() -> anyhow::Result<()> {
+    let port = std::env::var("PORT")
+        .ok()
+        .and_then(|port| port.parse::<u16>().ok())
+        .unwrap_or(8080);
+    let mut stream = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .context("cannot connect to the server")?;
+    let wait = Some(Duration::from_secs(3));
+    stream
+        .set_read_timeout(wait)
+        .context("cannot set a read timeout")?;
+    stream
+        .write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .context("cannot ask for the health")?;
+    let mut response = String::new();
+    stream
+        .read_to_string(&mut response)
+        .context("cannot read the answer")?;
+    let status = response.lines().next().unwrap_or_default();
+    let space = status.find(' ').map_or(0, |at| at + 1);
+    if status[space..].starts_with("200") {
+        println!("healthy");
+        Ok(())
+    } else {
+        bail!(
+            "unhealthy: {}",
+            if status.is_empty() {
+                "no answer"
+            } else {
+                status
+            }
+        )
+    }
 }
 
 /// `formr --hash-password [PASSWORD]` prints an Argon2id hash usable as `ADMIN_PASSWORD`.

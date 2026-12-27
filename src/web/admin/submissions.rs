@@ -12,7 +12,7 @@ use crate::models::{FieldType, FileMeta, Form, Submission};
 use crate::repository;
 use crate::storage::PRESIGN_TTL;
 use crate::util::{human_size, truncate};
-use crate::web::respond::{Html, Notice, is_htmx, redirect};
+use crate::web::respond::{Csrf, Html, Notice, is_htmx, redirect};
 use crate::web::views::{
     AdminContext, Badge, FileLink, SubmissionDetailView, SubmissionRow, SubmissionsView, ValueRow,
 };
@@ -39,6 +39,7 @@ pub struct PageQuery {
 /// `GET /admin/forms/{id}/submissions?page=N`
 pub async fn list(
     State(state): State<AppState>,
+    csrf: Csrf,
     Path(form_id): Path<String>,
     query: Result<Query<PageQuery>, QueryRejection>,
     notice: Notice,
@@ -70,10 +71,7 @@ pub async fn list(
         .collect();
 
     Ok(Html(SubmissionsView {
-        ctx: AdminContext {
-            active: "forms",
-            flash: notice.0,
-        },
+        ctx: AdminContext::new("forms", notice.0, &state, &csrf),
         form,
         rows,
         page,
@@ -112,6 +110,7 @@ pub async fn export(
 /// `GET /admin/submissions/{id}`
 pub async fn detail(
     State(state): State<AppState>,
+    csrf: Csrf,
     Path(submission_id): Path<String>,
     notice: Notice,
 ) -> Result<Response, AppError> {
@@ -125,10 +124,7 @@ pub async fn detail(
     let telegram = Badge::delivery(submission.telegram_status.as_deref());
 
     Ok(Html(SubmissionDetailView {
-        ctx: AdminContext {
-            active: "forms",
-            flash: notice.0,
-        },
+        ctx: AdminContext::new("forms", notice.0, &state, &csrf),
         form,
         id: submission.id,
         received: submission.created_at,
@@ -141,7 +137,8 @@ pub async fn detail(
     .into_response())
 }
 
-/// `POST|DELETE /admin/submissions/{id}/delete`. Files stay in storage.
+/// `POST|DELETE /admin/submissions/{id}/delete`. The files leave storage with
+/// the submission, so that deleted data is really gone.
 pub async fn delete(
     State(state): State<AppState>,
     Path(submission_id): Path<String>,
@@ -150,8 +147,7 @@ pub async fn delete(
     let Some(submission) = repository::get_submission(&state.db, &submission_id).await? else {
         return Err(AppError::NotFound);
     };
-    repository::delete_submission(&state.db, &submission_id).await?;
-    tracing::info!(submission = %submission_id, "submission deleted");
+    state.delete_submission(&submission_id).await?;
     Ok(redirect(
         &format!("/admin/forms/{}/submissions?deleted=1", submission.form_id),
         is_htmx(&headers),
@@ -164,7 +160,10 @@ async fn file_links(state: &AppState, files: &[FileMeta]) -> Vec<FileLink> {
     for meta in files {
         let (url, error) = match state.storage.as_deref() {
             None => (None, Some("file storage is not configured".to_owned())),
-            Some(store) => match store.presign_get(&meta.s3_key, PRESIGN_TTL).await {
+            Some(store) => match store
+                .presign_get(&meta.s3_key, &meta.original_name, PRESIGN_TTL)
+                .await
+            {
                 Ok(url) => (Some(url), None),
                 Err(error) => {
                     tracing::warn!(%error, key = %meta.s3_key, "cannot presign a download");
