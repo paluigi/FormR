@@ -1,0 +1,73 @@
+{#- The API keys card. A key is shown once, in the message at the top of the
+    page, the moment it is made; afterwards only its first characters tell it
+    from another. What a key may call is documented by the two addresses in
+    the first paragraph, which need no key to be read. -#}
+<article class="service" id="api-keys">
+  <h2>API keys</h2>
+  <p>
+    A program or an AI agent calls FormR with a key instead of a password.
+    Point it at <a href="/api/v1/openapi.json"><code>/api/v1/openapi.json</code></a>,
+    the document that describes every call, or a person at
+    <a href="/api/v1/docs"><code>/api/v1/docs</code></a>, where the calls can be read
+    and tried out. Every request carries <code>Authorization: Bearer &lt;key&gt;</code>.
+  </p>
+  <p>On this instance the API lives at <code>{{ api_base }}</code>.</p>
+
+  {% if let Some(error) = keys.error.as_ref() %}
+  <div class="flash err" role="alert">{{ error }}</div>
+  {% endif %}
+
+  {% if keys.keys.is_empty() %}
+  <p>There is no key yet.</p>
+  {% else %}
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Key</th><th>Access</th><th>Created</th><th>Last used</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for key in keys.keys %}
+        <tr>
+          <td>{{ key.name }}</td>
+          <td><code>{{ key.prefix }}</code></td>
+          <td>
+            {% if key.read_only %}<span class="badge muted" title="Reads everything, changes nothing">Read-only</span>
+            {% else %}<span class="badge ok" title="Reads and changes everything, and deletes for good">Full</span>{% endif %}
+          </td>
+          <td class="nowrap">{{ key.created.day }}<br>{{ key.created.clock }}</td>
+          <td class="nowrap">
+            {% if let Some(used) = key.last_used.as_ref() %}{{ used.day }}<br>{{ used.clock }}{% else %}Never{% endif %}
+          </td>
+          <td class="actions">
+            <form method="post" action="/admin/settings/keys/{{ key.id }}/revoke">
+              <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+              <button type="submit" class="outline">Revoke</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/admin/settings/keys" class="stack">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <div class="two-col">
+      {#- After a refusal the form shows again what was typed, the password excepted. -#}
+      <label for="api-key-name">Name, to tell the key by
+        <input id="api-key-name" name="name" maxlength="60" required placeholder="Deployment script" value="{{ keys.draft.name }}">
+      </label>
+      <label for="api-key-access">What the key may do
+        <select id="api-key-access" name="access">
+          <option value="readonly" {% if keys.draft.access != "full" %}selected{% endif %}>Read-only: read everything, change nothing</option>
+          <option value="full" {% if keys.draft.access == "full" %}selected{% endif %}>Full access: read, change and delete everything</option>
+        </select>
+      </label>
+    </div>
+    <label for="api-key-password">Password
+      <input id="api-key-password" name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <button type="submit">Make a key</button>
+  </form>
+</article>

@@ -1,0 +1,88 @@
+{% extends "admin/layout.html" %}
+{% block title %}Settings · {{ ctx.app_name }}{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+
+<section>
+  <h2>Allowed origins</h2>
+  <p>
+    Websites that may embed your forms, one origin per line such as
+    <code>https://www.example.com</code>. Other sites get a
+    <code>403</code>. <code>{{ app_origin }}</code> is always allowed.
+  </p>
+  <form method="post" action="/admin/settings">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <label for="allowed-origins">Origins</label>
+    <textarea id="allowed-origins" name="allowed_origins" rows="6" placeholder="https://www.example.com">{{ allowed_origins }}</textarea>
+    <button type="submit">Save settings</button>
+  </form>
+</section>
+
+<section>
+  <h2>Services</h2>
+  {% for service in services %}
+  <article class="service" id="service-{{ service.id }}">
+    <h3>{{ service.name }} <span class="badge {{ service.badge }}">{{ service.state }}</span></h3>
+    <p>{{ service.detail }}</p>
+    {% if let Some(test) = service.test.as_ref() %}
+    <form hx-post="{{ test.action }}" hx-target="#test-{{ service.id }}" hx-swap="innerHTML" class="test-row">
+      <input type="{{ test.input_type }}" name="{{ test.input_name }}" placeholder="{{ test.placeholder }}" aria-label="{{ test.placeholder }}" required>
+      <button type="submit" class="outline">{{ test.button_label }}</button>
+    </form>
+    {% endif %}
+    <p class="test-result" id="test-{{ service.id }}" aria-live="polite">
+      {% if let Some(result) = test_result.as_ref() %}{% if result.service == service.id %}<span class="flash {{ result.class() }}">{{ result.message() }}</span>{% endif %}{% endif %}
+    </p>
+  </article>
+  {% endfor %}
+</section>
+
+<section>
+  {% include "admin/twofactor.html" %}
+</section>
+
+<section>
+  {% include "admin/keys.html" %}
+</section>
+
+<section id="sessions">
+  <h2>Sessions</h2>
+  <p>
+    Every device that is logged in. A login ends by itself after 30 days, or
+    after 14 days without being used, and changing <code>ADMIN_PASSWORD</code>
+    ends all of them at once.
+  </p>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr><th>Started</th><th>Last seen</th><th>Address</th><th>Browser</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for session in sessions %}
+        <tr>
+          <td class="nowrap">{{ session.started }}</td>
+          <td class="nowrap">{{ session.last_seen }}</td>
+          <td class="nowrap">{{ session.ip }}</td>
+          <td{% if let Some(agent) = session.user_agent.as_ref() %} title="{{ agent }}"{% endif %}>
+            {{ session.browser }}
+            {% if session.current %}<span class="badge ok">This session</span>{% endif %}
+            {#- Only while two-factor authentication is on does a session wait for a code. -#}
+            {% if two_factor.enabled && !session.verified %}<span class="badge muted" title="Waiting for a two-factor code">No code yet</span>{% endif %}
+          </td>
+          <td class="actions">
+            <form method="post" action="/admin/settings/sessions/{{ session.id }}/revoke">
+              <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+              <button type="submit" class="outline">End</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" action="/admin/settings/sessions/revoke-all" class="row-actions">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <button type="submit" class="outline">End every other session</button>
+  </form>
+</section>
+{% endblock %}

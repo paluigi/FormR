@@ -1,0 +1,77 @@
+{#- The two-factor card. What it shows depends on where the set-up stands: a
+    password to start one, the QR code with a form to confirm it and one to
+    give it up, or the two forms of a set-up that is on. The QR code and the
+    secret only appear while they are needed. The backup codes are not shown
+    here but in the message at the top of the page, the one time they are
+    issued. -#}
+<article class="service" id="twofactor">
+  <h2>Two-factor authentication
+    {% if two_factor.enabled %}<span class="badge ok">On</span>{% else %}<span class="badge muted">Off</span>{% endif %}
+  </h2>
+
+  {% if let Some(error) = two_factor.error.as_ref() %}
+  <div class="flash err" role="alert">{{ error }}</div>
+  {% endif %}
+
+  {% if let Some(qr) = two_factor.qr.as_ref() %}
+  <div class="qr-setup">
+    <img class="qr" src="{{ qr }}" alt="QR code with the secret, to scan with an authenticator app" width="212" height="212">
+    <p>
+      Scan it with an authenticator app such as Google Authenticator or Aegis,
+      or type the secret in by hand:
+    </p>
+    {% if let Some(secret) = two_factor.secret.as_ref() %}
+    <div class="copy-row">
+      <input id="totp-secret" value="{{ secret }}" readonly aria-label="Secret for an authenticator app">
+      <button type="button" class="outline copy" data-target="totp-secret">Copy</button>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if two_factor.enabled %}
+  <p>Every sign-in asks for a code from the app after the password.</p>
+  {% if two_factor.qr.is_none() %}
+  <form method="post" action="/admin/settings/totp/reveal" class="stack">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <label for="totp-reveal-password">Password, to show the QR code again
+      <input id="totp-reveal-password" name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <button type="submit" class="outline">Show QR code again</button>
+  </form>
+  {% endif %}
+  <form method="post" action="/admin/settings/totp/disable" class="stack">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <div class="two-col">
+      <label for="totp-disable-password">Password
+        <input id="totp-disable-password" name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <label for="totp-disable-code">Code from the app, or a backup code
+        <input id="totp-disable-code" name="code" autocomplete="off" maxlength="20" required>
+      </label>
+    </div>
+    <button type="submit" class="secondary">Turn off two-factor authentication</button>
+  </form>
+  {% else if two_factor.qr.is_some() %}
+  <form method="post" action="/admin/settings/totp/confirm" class="stack">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <label for="totp-confirm-code">Code the app shows for this site
+      <input id="totp-confirm-code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autofocus>
+    </label>
+    <button type="submit">Confirm</button>
+  </form>
+  <form method="post" action="/admin/settings/totp/cancel">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <button type="submit" class="outline">Cancel the set-up</button>
+  </form>
+  {% else %}
+  <p>Have an authenticator app show a code that every sign-in asks for after the password.</p>
+  <form method="post" action="/admin/settings/totp/setup" class="stack">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <label for="totp-setup-password">Password
+      <input id="totp-setup-password" name="password" type="password" autocomplete="current-password" required>
+    </label>
+    <button type="submit">Set up two-factor authentication</button>
+  </form>
+  {% endif %}
+</article>

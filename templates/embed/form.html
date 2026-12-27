@@ -1,0 +1,33 @@
+<form data-formr="{{ form.id }}" action="{{ app_url }}/api/submit/{{ form.id }}" method="post" enctype="multipart/form-data">
+<!-- Honeypot field: must stay empty -->
+<input type="text" name="_website" hidden tabindex="-1" autocomplete="off" aria-hidden="true">
+{% if has_required %}<p class="formr-hint" aria-hidden="true">* Required field</p>
+{% endif %}{% for field in form.fields %}{% if field.field_type.is_group() %}<fieldset>
+<legend>{{ field.label }}{% if self.required(field) %} <span class="formr-required" aria-hidden="true">*</span>{% endif %}</legend>
+{% for option in field.options %}<label><input type="{{ field.field_type.input_type() }}" name="{{ field.name }}" value="{{ option }}"{% if self.required(field) %} required{% endif %}> {{ option }}</label>
+{% endfor %}</fieldset>
+{% else %}<p>
+{%- if field.field_type.as_str() == "textarea" %}
+<label>{{ field.label }}{% if self.required(field) %} <span class="formr-required" aria-hidden="true">*</span>{% endif %}<br><textarea name="{{ field.name }}" rows="5"{% if self.required(field) %} required{% endif %}{% if let Some(limit) = field.max_length() %} maxlength="{{ limit }}"{% endif %}{% if let Some(placeholder) = field.placeholder %} placeholder="{{ placeholder }}"{% endif %}></textarea></label>
+{%- else if field.field_type.as_str() == "checkbox" %}
+<label><input type="checkbox" name="{{ field.name }}"{% if self.required(field) %} required{% endif %}> {{ field.label }}{% if self.required(field) %} <span class="formr-required" aria-hidden="true">*</span>{% endif %}</label>
+{%- else if field.field_type.as_str() == "select" %}
+<label>{{ field.label }}{% if self.required(field) %} <span class="formr-required" aria-hidden="true">*</span>{% endif %}<br><select name="{{ field.name }}"{% if self.required(field) %} required{% endif %}>
+{%- if self.required(field) %}
+  <option value="" disabled selected>Choose an option…</option>
+{%- endif %}
+{%- for option in field.options %}
+  <option value="{{ option }}">{{ option }}</option>
+{%- endfor %}{% if !field.options.is_empty() %}
+{% endif %}</select></label>
+{%- else if field.field_type.as_str() == "file" %}
+<label>{{ field.label }}{% if self.required(field) %} <span class="formr-required" aria-hidden="true">*</span>{% endif %}<br><input type="file" name="{{ field.name }}"{% if field.multiple %} multiple{% endif %}{% if self.required(field) %} required{% endif %}{% if !storage_enabled %} disabled{% endif %}></label>
+{%- else if field.field_type.as_str() == "pattern" %}
+<label>{{ field.label }}{% if self.required(field) %} <span class="formr-required" aria-hidden="true">*</span>{% endif %}<br><input type="text" name="{{ field.name }}"{% if self.required(field) %} required{% endif %}{% if let Some(limit) = field.max_length() %} maxlength="{{ limit }}"{% endif %}{% if let Some(pattern) = field.pattern.as_ref() %} pattern="{{ pattern }}" title="Expected format: {{ pattern }}"{% endif %}{% if let Some(placeholder) = field.placeholder %} placeholder="{{ placeholder }}"{% endif %}></label>
+{%- else %}
+<label>{{ field.label }}{% if self.required(field) %} <span class="formr-required" aria-hidden="true">*</span>{% endif %}<br><input type="{{ field.field_type.input_type() }}" name="{{ field.name }}"{% if self.required(field) %} required{% endif %}{% if let Some(limit) = field.max_length() %} maxlength="{{ limit }}"{% endif %}{% if let Some(placeholder) = field.placeholder %} placeholder="{{ placeholder }}"{% endif %}></label>
+{%- endif %}
+</p>
+{% endif %}{% endfor %}<button type="submit">Send</button>
+<div data-formr-status role="status" aria-live="polite"></div>
+</form>
