@@ -101,22 +101,22 @@ pub fn no_channels() -> Notifier {
 }
 
 impl Notifier {
-    /// Notifies every configured recipient and classifies the outcome per channel.
+    /// Notifies every configured recipient over both channels concurrently and
+    /// classifies the outcome per channel.
     pub async fn deliver(&self, notification: &Notification<'_>) -> DeliveryStatus {
-        DeliveryStatus {
-            email: deliver(
+        let (email, telegram) = tokio::join!(
+            deliver(
                 self.email.as_deref(),
                 first(&notification.form.notify_emails),
                 Payload::Submission(notification),
-            )
-            .await,
-            telegram: deliver(
+            ),
+            deliver(
                 self.telegram.as_deref(),
                 first(&notification.form.notify_telegram_ids),
                 Payload::Submission(notification),
-            )
-            .await,
-        }
+            ),
+        );
+        DeliveryStatus { email, telegram }
     }
 
     /// Sends a test message through one channel and reports the outcome.

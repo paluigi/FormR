@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 /// Length of the sliding window, and of the interval between two sweeps.
 const WINDOW: Duration = Duration::from_secs(60);
 
+/// Hard ceiling on tracked `(scope, client)` buckets in memory, so a
+/// distributed flood cannot exhaust RAM on a small VPS.
+pub const MAX_BUCKETS: usize = 10_000;
+
 /// Failed logins, from anywhere, that lock the login.
 pub const LOCKOUT_FAILURES: usize = 20;
 
@@ -91,16 +95,18 @@ impl RateLimiter {
             .swept_at
             .is_none_or(|at| now.duration_since(at) >= WINDOW)
         {
-            buckets.swept_at = Some(now);
-            // Only buckets nobody wrote to for a whole window go; a client
-            // that is still busy keeps its count.
-            buckets.hits.retain(|_, hits| {
-                hits.back()
-                    .is_some_and(|last| now.duration_since(*last) < WINDOW)
-            });
+            sweep(&mut buckets, now);
         }
 
-        let hits = buckets.hits.entry((scope, client)).or_default();
+        let key = (scope, client);
+        if !buckets.hits.contains_key(&key) && buckets.hits.len() >= MAX_BUCKETS {
+            sweep(&mut buckets, now);
+            if buckets.hits.len() >= MAX_BUCKETS {
+                return Err(WINDOW);
+            }
+        }
+
+        let hits = buckets.hits.entry(key).or_default();
         while hits
             .front()
             .is_some_and(|seen| now.duration_since(*seen) >= WINDOW)
@@ -171,6 +177,21 @@ impl Lockout {
                 None
             }
         }
+    }
+}
+
+/// Drops buckets idle for a full window and shrinks the backing map when it
+/// grew far larger than the live set.
+fn sweep(buckets: &mut Buckets, now: Instant) {
+    buckets.swept_at = Some(now);
+    buckets.hits.retain(|_, hits| {
+        hits.back()
+            .is_some_and(|last| now.duration_since(*last) < WINDOW)
+    });
+    let capacity = buckets.hits.capacity();
+    let len = buckets.hits.len();
+    if capacity > MAX_BUCKETS / 2 && len < capacity / 4 {
+        buckets.hits.shrink_to(len.max(256));
     }
 }
 
@@ -349,6 +370,29 @@ mod tests {
             limiter.note_failure(),
             Some(Duration::from_secs(60)),
             "the first lock is short again"
+        );
+    }
+
+    #[test]
+    fn buckets_are_capped_under_a_distributed_flood() {
+        let limiter = RateLimiter::new();
+        {
+            let mut buckets = limiter.buckets.lock().expect("lock");
+            let now = Instant::now();
+            buckets.swept_at = Some(now);
+            for index in 0..MAX_BUCKETS {
+                let ip = IpAddr::V4(std::net::Ipv4Addr::from(index as u32 + 1));
+                buckets
+                    .hits
+                    .insert(("submit", Client::Network(ip)), VecDeque::from([now]));
+            }
+        }
+        // A new client beyond the cap is refused rather than growing the map.
+        let overflow_ip = IpAddr::V4([203, 0, 113, 99].into());
+        assert_eq!(limiter.check("submit", overflow_ip, 10), Err(WINDOW));
+        assert_eq!(
+            limiter.buckets.lock().expect("lock").hits.len(),
+            MAX_BUCKETS
         );
     }
 }

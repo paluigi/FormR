@@ -66,7 +66,7 @@ docker compose logs -f formr
 ```
 
 Compose pulls the image from Docker Hub on the first start. `compose.yaml`
-pins one release, `v0.1.0`, so a new deployment gets exactly what was tested;
+pins one release, `v0.2.0`, so a new deployment gets exactly what was tested;
 `latest` follows the newest release. The published image covers `linux/amd64`
 and `linux/arm64`.
 
@@ -206,8 +206,9 @@ on its own line, at most 10 of each. Leave both empty to collect submissions
 in the interface only. A notification carries at most 1 000 characters of any
 one answer, with the rest of the submission on its page.
 
-A submission is always saved first and then delivered, so a failing mail
-server never loses it. The submissions list shows the outcome for each:
+A submission is always saved first and then delivered in the background, so a
+slow or failing mail server never blocks visitors or loses data. The
+submissions list shows the outcome for each:
 
 | Status | Meaning |
 | --- | --- |
@@ -305,6 +306,7 @@ curl -H "Authorization: Bearer $FORMR_KEY" https://forms.example.com/api/v1/form
 
 | Method and path (under `/api/v1`) | Does |
 | --- | --- |
+| `GET /services` | Check whether optional services (uploads, email, Telegram) are enabled |
 | `GET`, `PUT`, `POST /origins` | Read the allowed origins, replace the list, or add one |
 | `PUT`, `DELETE /origins/{origin}` | Change one origin, or stop allowing it |
 | `GET`, `POST /forms` | List every form, or make one |
@@ -426,7 +428,7 @@ docker compose exec formr formr --healthcheck
 machine's architecture:
 
 ```sh
-docker build -t paluigi/formr:v0.1.0 .
+docker build -t paluigi/formr:v0.2.0 .
 docker compose up -d
 ```
 
@@ -458,9 +460,10 @@ can be ended one by one from *Settings → Sessions* (see
 opens a session as far as a page that asks for a six-digit code from an
 authenticator app (RFC 6238: Google Authenticator, Aegis, …), or for one
 of ten backup codes that are handed out once and stored hashed. The QR code is
-drawn by FormR itself, so the secret is never sent to a third party. That page
-gives up after ten minutes and five wrong codes a minute, and every other
-device is asked for a code the next time it is used.
+drawn by FormR itself, so the secret is never sent to a third party. Accepted
+time steps are recorded so a code cannot be replayed within the skew window.
+That page gives up after ten minutes and five wrong codes a minute, and every
+other device is asked for a code the next time it is used.
 
 **API keys.** A key is 160 random bits behind a `formr_` prefix. Only its hash
 is stored, and it is shown once, when it is made; making one asks for the admin
@@ -489,12 +492,13 @@ addresses, lock the login for everyone for a minute, doubling up to 15 minutes
 with each further lock. Second-factor codes get 5 attempts a minute. IPv6
 addresses count by their /64 network.
 
-**Proxies and addresses.** A visitor's address is read from `X-Real-IP` or
-`X-Forwarded-For` only when the connection comes from a trusted proxy: by
-default loopback, private, link-local and shared-address ranges, which covers
-NPM on the same Docker network, plus whatever `TRUSTED_PROXIES` lists. From
-anybody else the connection's own address counts, so nobody can choose the
-address they are rate-limited by.
+**Proxies and addresses.** A visitor's address is read from `X-Forwarded-For`
+(right-to-left, skipping trusted proxies) with a fallback to `X-Real-IP` only
+when the connection comes from a trusted proxy: by default loopback, private,
+link-local and shared-address ranges, which covers NPM on the same Docker
+network, plus whatever `TRUSTED_PROXIES` lists. From anybody else the
+connection's own address counts, so nobody can choose the address they are
+rate-limited by.
 
 **Passwords.** A plain `ADMIN_PASSWORD` needs at least 12 characters and may
 not be a placeholder from the example files; it is compared in constant time.
@@ -548,7 +552,7 @@ both tags, and name the new version in `compose.yaml` and in this README:
 
 ```sh
 docker buildx build --platform linux/amd64,linux/arm64 \
-  -t paluigi/formr:v0.1.0 -t paluigi/formr:latest --push .
+  -t paluigi/formr:v0.2.0 -t paluigi/formr:latest --push .
 ```
 
 On an amd64 machine the arm64 build runs under emulation and is slow. Docker's

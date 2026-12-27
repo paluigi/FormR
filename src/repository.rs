@@ -14,10 +14,12 @@ use crate::util::split_list;
 pub const ALLOWED_ORIGINS_KEY: &str = "allowed_origins";
 
 /// Keys of the two-factor settings: the secret in base32, whether the code for
-/// it was confirmed, and a hash for every backup code not used yet.
+/// it was confirmed, a hash for every backup code not used yet, and the last
+/// time step whose code was accepted (to prevent replay within the skew window).
 pub const TOTP_SECRET_KEY: &str = "totp_secret";
 pub const TOTP_ENABLED_KEY: &str = "totp_enabled";
 pub const TOTP_BACKUP_KEY: &str = "totp_backup";
+pub const TOTP_LAST_STEP_KEY: &str = "totp_last_step";
 
 /// A form together with the number of submissions it has received.
 #[derive(Debug, Clone)]
@@ -104,6 +106,7 @@ pub async fn get_two_factor(pool: &SqlitePool) -> anyhow::Result<TwoFactor> {
 pub async fn set_two_factor_pending(pool: &SqlitePool, secret: &str) -> anyhow::Result<()> {
     set_setting(pool, TOTP_ENABLED_KEY, "0").await?;
     set_setting(pool, TOTP_SECRET_KEY, secret).await?;
+    delete_setting(pool, TOTP_LAST_STEP_KEY).await?;
     save_two_factor_backup(pool, &[]).await
 }
 
@@ -119,6 +122,19 @@ pub async fn enable_two_factor(
     set_setting(pool, TOTP_ENABLED_KEY, "1").await
 }
 
+/// Last TOTP time step accepted, if any.
+pub async fn get_totp_last_step(pool: &SqlitePool) -> anyhow::Result<Option<u64>> {
+    Ok(get_setting(pool, TOTP_LAST_STEP_KEY)
+        .await?
+        .and_then(|value| value.parse::<u64>().ok()))
+}
+
+/// Records the most recent TOTP time step accepted so its code cannot be
+/// replayed within the skew window.
+pub async fn set_totp_last_step(pool: &SqlitePool, step: u64) -> anyhow::Result<()> {
+    set_setting(pool, TOTP_LAST_STEP_KEY, &step.to_string()).await
+}
+
 /// Writes down which backup codes are left.
 pub async fn save_two_factor_backup(pool: &SqlitePool, backup: &[String]) -> anyhow::Result<()> {
     let saved = serde_json::to_string(backup).context("cannot encode the backup codes")?;
@@ -131,7 +147,8 @@ pub async fn save_two_factor_backup(pool: &SqlitePool, backup: &[String]) -> any
 pub async fn clear_two_factor(pool: &SqlitePool) -> anyhow::Result<()> {
     delete_setting(pool, TOTP_SECRET_KEY).await?;
     delete_setting(pool, TOTP_ENABLED_KEY).await?;
-    delete_setting(pool, TOTP_BACKUP_KEY).await
+    delete_setting(pool, TOTP_BACKUP_KEY).await?;
+    delete_setting(pool, TOTP_LAST_STEP_KEY).await
 }
 
 /// Lists every form, most recently updated first.

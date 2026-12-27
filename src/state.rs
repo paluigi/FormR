@@ -55,6 +55,9 @@ pub const LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// so this bounds what they take together: the limit times the upload limit.
 pub const MAX_CONCURRENT_SUBMISSIONS: usize = 8;
 
+/// Most background notification deliveries in flight at once.
+pub const MAX_CONCURRENT_NOTIFICATIONS: usize = 8;
+
 /// Everything the handlers need, shared cheaply through the router.
 #[derive(Clone)]
 pub struct AppState {
@@ -71,6 +74,8 @@ pub struct AppState {
     /// `None` while S3 is not configured; file fields are then disabled.
     pub storage: Option<Arc<dyn ObjectStore>>,
     pub notifier: Notifier,
+    /// Bounds concurrent background notification tasks.
+    pub notify_semaphore: Arc<tokio::sync::Semaphore>,
     pub services: Services,
 }
 
@@ -125,6 +130,7 @@ impl AppState {
             config,
             storage: None,
             notifier: no_channels(),
+            notify_semaphore: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_NOTIFICATIONS)),
         }
     }
 
@@ -265,15 +271,18 @@ impl AppState {
     }
 
     /// Checks a second factor against `code`: the authenticator's code of the
-    /// moment, or one of the backup codes. A backup code that matches is spent
-    /// on the spot, and does not work a second time.
+    /// moment, or one of the backup codes. A TOTP code's time step is recorded
+    /// so it cannot be replayed within the skew window; a backup code that
+    /// matches is spent on the spot.
     pub async fn check_second_factor(&self, code: &str) -> anyhow::Result<SecondFactor> {
         let (secret, mut backup) = match repository::get_two_factor(&self.db).await? {
             TwoFactor::On { secret, backup } => (secret, backup),
             // Off, or waiting to be confirmed: no code is good for anything.
             _ => return Ok(SecondFactor::Wrong),
         };
-        if totp::code_matches(&secret, code, totp::now()) {
+        let last_step = repository::get_totp_last_step(&self.db).await?;
+        if let Some(step) = totp::matching_step_after(&secret, code, totp::now(), last_step) {
+            repository::set_totp_last_step(&self.db, step).await?;
             return Ok(SecondFactor::Code);
         }
         let hash = totp::backup_hash(code);
@@ -286,6 +295,50 @@ impl AppState {
         backup.remove(spent);
         repository::save_two_factor_backup(&self.db, &backup).await?;
         Ok(SecondFactor::BackupCode)
+    }
+
+    /// Delivers submission notifications in the background, bounded by
+    /// `notify_semaphore`, and records the outcome on the submission row.
+    pub fn spawn_notification(
+        &self,
+        form: Form,
+        submission_id: String,
+        data: std::collections::BTreeMap<String, String>,
+        files: Vec<FileMeta>,
+    ) {
+        let state = self.clone();
+        tokio::spawn(async move {
+            let Ok(_permit) = state.notify_semaphore.clone().acquire_owned().await else {
+                return;
+            };
+            let link = state.config.submission_url(&submission_id);
+            let status = state
+                .notifier
+                .deliver(&crate::notify::Notification {
+                    form: &form,
+                    data: &data,
+                    files: &files,
+                    link: &link,
+                })
+                .await;
+            if let Err(error) = repository::set_delivery_status(
+                &state.db,
+                &submission_id,
+                &status.email,
+                &status.telegram,
+            )
+            .await
+            {
+                tracing::error!(%error, submission = %submission_id, "cannot record delivery statuses");
+            }
+            tracing::info!(
+                form = %form.id,
+                submission = %submission_id,
+                email = %status.email,
+                telegram = %status.telegram,
+                "notifications delivered"
+            );
+        });
     }
 
     /// Removes the uploaded files of submissions whose rows are gone.

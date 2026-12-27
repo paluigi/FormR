@@ -21,7 +21,8 @@ const NO_CONTENT: StatusCode = StatusCode::NO_CONTENT;
 
 /// Every operation of the API: its method, the path its document gives it
 /// (under the server's base), and the name the document calls it by.
-const OPERATIONS: [(&str, &str, &str); 14] = [
+const OPERATIONS: [(&str, &str, &str); 15] = [
+    ("get", "/services", "getServices"),
     ("get", "/origins", "listOrigins"),
     ("put", "/origins", "replaceOrigins"),
     ("post", "/origins", "addOrigin"),
@@ -1540,4 +1541,47 @@ async fn the_documents_need_no_key() {
         );
         assert_eq!(header_value(&response, "x-frame-options"), "DENY", "{uri}");
     }
+}
+
+#[tokio::test]
+async fn services_reports_status_without_exposing_configuration() {
+    let mut app = TestApp::new(&[]).await;
+    let readonly = app.make_key("reader", true).await;
+
+    // With nothing configured, all three services report false and nothing else.
+    let response = app.send(api("GET", "/api/v1/services", &readonly)).await;
+    assert_eq!(response.status(), OK);
+    let body = json(response).await;
+    assert_eq!(
+        body,
+        json!({"uploads": false, "email": false, "telegram": false})
+    );
+
+    // Enabling storage and email flips only those flags; no addresses or keys appear.
+    let _store = app.with_memory_storage();
+    app.state.notifier.email = Some(std::sync::Arc::new(
+        formr::notify::test_support::RecordingChannel::new(),
+    ));
+    app.rebuild();
+
+    let response = app.send(api("GET", "/api/v1/services", &readonly)).await;
+    assert_eq!(response.status(), OK);
+    let body = json(response).await;
+    assert_eq!(
+        body,
+        json!({"uploads": true, "email": true, "telegram": false})
+    );
+    assert_eq!(
+        body.as_object().expect("json object").len(),
+        3,
+        "only the three boolean flags are exposed: {body}"
+    );
+
+    // Write methods on /services are refused.
+    let full = app.make_key("writer", false).await;
+    let (status, code, _) = refusal(&app, api("POST", "/api/v1/services", &full)).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed")
+    );
 }

@@ -89,22 +89,38 @@ fn code_at(secret: &[u8], instant: u64, digits: u32) -> String {
     )
 }
 
-/// Whether `given` is a valid code for the secret, as stored in base32, at
-/// `now`: this step's code or the one before or after.
-pub fn code_matches(secret: &str, given: &str, now: u64) -> bool {
+/// The time step `given` matches for the base32 `secret` at `now` (this step
+/// or one either side), or `None` when it does not match.
+pub fn matching_step(secret: &str, given: &str, now: u64) -> Option<u64> {
     if !is_well_formed(given, DIGITS) {
-        return false;
+        return None;
     }
-    let Some(secret) = base32_decode(secret) else {
-        return false;
-    };
+    let secret = base32_decode(secret)?;
     let step = now / PERIOD;
-    (step.saturating_sub(SKEW)..=step.saturating_add(SKEW)).any(|nearby| {
+    (step.saturating_sub(SKEW)..=step.saturating_add(SKEW)).find(|nearby| {
         constant_time_eq(
             code_at(&secret, nearby * PERIOD, DIGITS).as_bytes(),
             given.as_bytes(),
         )
     })
+}
+
+/// Like [`matching_step`], but rejects any step that is not strictly after
+/// `last_step`, so that a code cannot be replayed within the skew window
+/// (RFC 6238 §5.2).
+pub fn matching_step_after(
+    secret: &str,
+    given: &str,
+    now: u64,
+    last_step: Option<u64>,
+) -> Option<u64> {
+    matching_step(secret, given, now).filter(|step| last_step.is_none_or(|prev| *step > prev))
+}
+
+/// Whether `given` is a valid code for the secret, as stored in base32, at
+/// `now`: this step's code or the one before or after.
+pub fn code_matches(secret: &str, given: &str, now: u64) -> bool {
+    matching_step(secret, given, now).is_some()
 }
 
 /// Only digits, and exactly as many as a code has.
@@ -297,6 +313,28 @@ mod tests {
         // A secret that cannot be read matches nothing.
         assert!(!code_matches("not base32!", &current, now));
         assert!(!code_matches("", &current, now));
+
+        // Replay protection rejects the same or an earlier step.
+        let step = matching_step(&secret, &current, now).expect("current matches");
+        assert_eq!(
+            matching_step_after(&secret, &current, now, None),
+            Some(step)
+        );
+        assert_eq!(
+            matching_step_after(&secret, &current, now, Some(step)),
+            None,
+            "same step cannot be replayed"
+        );
+        assert_eq!(
+            matching_step_after(&secret, &before, now, Some(step)),
+            None,
+            "earlier step cannot be replayed"
+        );
+        assert_eq!(
+            matching_step_after(&secret, &after, now, Some(step)),
+            Some(step + 1),
+            "next step is accepted"
+        );
     }
 
     #[test]

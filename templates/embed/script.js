@@ -25,11 +25,11 @@
   }
 
   function errorId(name) {
-    return 'formr-error-' + name;
+    return 'formr-error-{{ form_id }}-' + name;
   }
 
   function clearError(name) {
-    var message = document.getElementById(errorId(name));
+    var message = form.querySelector('#' + errorId(name));
     if (message) message.parentNode.removeChild(message);
     var list = controls(name);
     each(list, function (control) {

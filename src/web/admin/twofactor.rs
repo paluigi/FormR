@@ -100,7 +100,7 @@ pub async fn confirm(
     if let Err(wait) = code_budget(&state, ip) {
         return held(&state, &csrf, &current, wait, On::TwoFactor).await;
     }
-    if !totp::code_matches(&secret, within_limit(&form.code), totp::now()) {
+    let Some(step) = totp::matching_step(&secret, within_limit(&form.code), totp::now()) else {
         note_failure(&state, ip, "a two-factor set-up");
         return refused(
             &state,
@@ -111,12 +111,13 @@ pub async fn confirm(
             On::TwoFactor,
         )
         .await;
-    }
+    };
     state.limiter.note_success();
 
     let backup = totp::generate_backup_codes();
     let hashes: Vec<String> = backup.iter().map(|code| totp::backup_hash(code)).collect();
     repository::enable_two_factor(&state.db, &secret, &hashes).await?;
+    repository::set_totp_last_step(&state.db, step).await?;
     // This session is through. Every other is asked for a code the next time
     // it is used: none was opened with more than the password.
     repository::verify_session(&state.db, &current.0).await?;

@@ -137,7 +137,11 @@ pub async fn login_submit(
         }
         _ => ("", ""),
     };
-    if !state.sessions.verify_login(username, password) {
+    if !state
+        .sessions
+        .verify_login_async(username.to_owned(), password.to_owned())
+        .await
+    {
         if let Some(lock) = state.limiter.note_failure() {
             tracing::error!(
                 ip = %ip,

@@ -31,6 +31,23 @@ async fn stored(app: &TestApp, form_id: &str) -> Vec<formr::models::Submission> 
         .items
 }
 
+/// Like [`stored`], waiting briefly for background notification delivery to
+/// finish recording its outcomes.
+async fn stored_settled(app: &TestApp, form_id: &str) -> Vec<formr::models::Submission> {
+    let mut rows = Vec::new();
+    for _ in 0..200 {
+        rows = stored(app, form_id).await;
+        if rows.iter().all(|row| {
+            row.email_status.as_deref() != Some("pending")
+                && row.telegram_status.as_deref() != Some("pending")
+        }) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    rows
+}
+
 #[tokio::test]
 async fn admin_pages_require_a_valid_session() {
     let app = TestApp::new(&[]).await;
@@ -354,6 +371,13 @@ fn current_code(secret: &str) -> String {
     formr::totp::code(&key, formr::totp::now())
 }
 
+/// The code for the next 30-second step, still inside the skew window and
+/// strictly after `current_code` so replay protection accepts it.
+fn next_code(secret: &str) -> String {
+    let key = formr::totp::base32_decode(secret).expect("the secret reads back");
+    formr::totp::code(&key, formr::totp::now() + formr::totp::PERIOD)
+}
+
 /// A code that differs from `right` in its first digit, so that it is neither
 /// this step's code nor the one before or after.
 fn other_code(right: &str) -> String {
@@ -644,8 +668,17 @@ async fn two_factor_asks_for_a_code_after_the_password() {
         SEE_OTHER
     );
 
-    // The right code lets it through to where it was going.
-    let response = app.send(give_code(&other, &current_code(&secret))).await;
+    // Replaying the exact code that confirmed setup is refused. Sent from
+    // another address so it does not consume the rate-limit budget for the
+    // checks that follow.
+    let response = app
+        .send(give_code(&other, &current_code(&secret)).header("x-forwarded-for", "198.51.100.77"))
+        .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(text(response).await.contains("Wrong code."));
+
+    // A fresh step's code lets it through to where it was going.
+    let response = app.send(give_code(&other, &next_code(&secret))).await;
     assert_eq!(response.status(), SEE_OTHER);
     assert_eq!(header_value(&response, "location"), "/admin/forms");
     assert_eq!(
@@ -728,10 +761,10 @@ async fn two_factor_can_be_shown_again_and_turned_off() {
         "{page}"
     );
 
-    // Turning it off needs the password and a code together.
+    // Turning it off needs the password and a fresh code together.
     let body = form_body(&[
         ("password", "hunter2-hunter2"),
-        ("code", &current_code(&secret)),
+        ("code", &next_code(&secret)),
     ]);
     let response = app
         .send(change("/admin/settings/totp/disable", &body))
@@ -1567,7 +1600,7 @@ async fn submissions_are_validated_and_stored() {
     assert_eq!(response.status(), OK);
     assert_eq!(text(response).await, r#"{"ok":true,"message":"Thanks!"}"#);
 
-    let rows = stored(&app, &id).await;
+    let rows = stored_settled(&app, &id).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].data["name"], "Jane Doe");
     assert_eq!(rows[0].data["consent"], "on");
@@ -2552,7 +2585,7 @@ async fn notifications_run_after_persistence_and_record_their_outcome() {
         "a failing recipient never fails the visitor"
     );
 
-    let rows = stored(&app, &id).await;
+    let rows = stored_settled(&app, &id).await;
     assert_eq!(
         rows[0].email_status.as_deref(),
         Some("failed: fail@example.com: mailbox unavailable")
@@ -3053,7 +3086,11 @@ mod limits {
 
     #[async_trait::async_trait]
     impl formr::storage::ObjectStore for SlowStore {
-        async fn put(&self, key: &str, _body: Vec<u8>) -> Result<(), formr::storage::StoreError> {
+        async fn put(
+            &self,
+            key: &str,
+            _body: axum::body::Bytes,
+        ) -> Result<(), formr::storage::StoreError> {
             let delay = {
                 let mut delays = self.lock(&self.delays);
                 if delays.len() > 1 {

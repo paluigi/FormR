@@ -10,28 +10,33 @@ pub mod docs;
 pub mod dto;
 pub mod forms;
 pub mod origins;
+pub mod services;
 pub mod submissions;
 
 use std::convert::Infallible;
 use std::time::Duration;
 
-use axum::extract::{FromRequest, FromRequestParts, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Query, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::MethodRouter;
 use axum::{Json, Router};
 use serde::de::DeserializeOwned;
+use tower_http::catch_panic::CatchPanicLayer;
 use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouterExt};
 use utoipa_axum::routes;
 
 use crate::AppState;
 use crate::auth;
 use crate::error::AppError;
-use crate::web::respond::{peer_of, request_ip, time_limit};
+use crate::web::respond::{peer_of, request_ip};
 
 /// Where the API lives, under the app's own origin.
 pub const BASE: &str = "/api/v1";
+
+/// Largest request body accepted by the JSON API (2 MiB).
+const MAX_API_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 /// Builds the API: its routes behind the key check, and the documents that
 /// describe them, which need no key.
@@ -40,14 +45,24 @@ pub fn router(state: AppState) -> Router<AppState> {
     // only to a key too.
     let (routes, document) = routes()
         .fallback(unknown_route)
+        .layer(DefaultBodyLimit::max(MAX_API_BODY_BYTES))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             require_api_key,
         ))
         .layer(middleware::from_fn_with_state(
             state.request_timeout,
-            time_limit,
+            api_time_limit,
         ))
+        .layer(CatchPanicLayer::custom(|_| {
+            tracing::error!("API request handler panicked");
+            ApiError::simple(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                "Something went wrong on the server; the details are in the logs.",
+            )
+            .into_response()
+        }))
         .split_for_parts();
     let document = docs::finish(
         document,
@@ -57,12 +72,27 @@ pub fn router(state: AppState) -> Router<AppState> {
     routes.merge(docs::serve(document))
 }
 
+/// Cuts an API request off after `limit` and answers in the API's JSON error
+/// shape rather than plain text.
+async fn api_time_limit(State(limit): State<Duration>, request: Request, next: Next) -> Response {
+    let method = request.method().clone();
+    let path = request.uri().path().to_owned();
+    match tokio::time::timeout(limit, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => {
+            tracing::warn!(%method, %path, secs = limit.as_secs(), "an API request took too long and was cut off");
+            ApiError::timed_out().into_response()
+        }
+    }
+}
+
 /// The API's routes, each carrying the description of itself. The routes of
 /// one path are made together, and answer together a method the path does
 /// not take. A `routes!` of its own per path, always: one made of several
 /// paths would serve every handler on every one of them.
 fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::<AppState>::with_openapi(docs::base())
+        .routes(routes!(services::get).map(only("GET")))
         .routes(routes!(origins::list, origins::replace, origins::add).map(only("GET, PUT, POST")))
         .routes(routes!(origins::change, origins::delete).map(only("PUT, DELETE")))
         .routes(routes!(forms::list, forms::create).map(only("GET, POST")))

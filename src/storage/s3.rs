@@ -5,6 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use aws_sdk_s3::presigning::PresigningConfig;
 use aws_sdk_s3::primitives::ByteStream;
+use axum::body::Bytes;
 
 use super::{ATTACHMENT, ObjectStore, STORED_CONTENT_TYPE, StoreError, download_disposition};
 use crate::config::S3Config;
@@ -52,7 +53,7 @@ impl S3Store {
 
 #[async_trait]
 impl ObjectStore for S3Store {
-    async fn put(&self, key: &str, body: Vec<u8>) -> Result<(), StoreError> {
+    async fn put(&self, key: &str, body: Bytes) -> Result<(), StoreError> {
         self.client
             .put_object()
             .bucket(&self.bucket)

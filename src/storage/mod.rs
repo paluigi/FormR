@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use axum::body::Bytes;
 
 pub use s3::S3Store;
 
@@ -46,7 +47,7 @@ pub const ATTACHMENT: &str = "attachment";
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
     /// Uploads `body` under `key`, as an inert download.
-    async fn put(&self, key: &str, body: Vec<u8>) -> Result<(), StoreError>;
+    async fn put(&self, key: &str, body: Bytes) -> Result<(), StoreError>;
 
     /// Creates a temporary URL that saves `key` to disk as `download_name`.
     async fn presign_get(
@@ -271,7 +272,10 @@ mod staged_tests {
     async fn staged_files_go_when_the_work_is_abandoned() {
         let store = Arc::new(MemoryStore::new());
         for key in ["a", "b"] {
-            store.put(key, b"x".to_vec()).await.expect("stored");
+            store
+                .put(key, Bytes::from_static(b"x"))
+                .await
+                .expect("stored");
         }
 
         // Settled files are somebody's now, and stay.
@@ -298,13 +302,22 @@ mod staged_tests {
         );
 
         // Files to remove go when asked, and the rest of them when abandoned.
-        store.put("a", b"x".to_vec()).await.expect("stored");
+        store
+            .put("a", Bytes::from_static(b"x"))
+            .await
+            .expect("stored");
         let mut removal = StagedFiles::to_remove(store.clone(), &[meta("a"), meta("b")]);
         assert_eq!(removal.remove_all().await, 0);
         assert!(gone(&store, &["a", "b"]).await);
 
-        store.put("a", b"x".to_vec()).await.expect("stored");
-        store.put("b", b"x".to_vec()).await.expect("stored");
+        store
+            .put("a", Bytes::from_static(b"x"))
+            .await
+            .expect("stored");
+        store
+            .put("b", Bytes::from_static(b"x"))
+            .await
+            .expect("stored");
         drop(StagedFiles::to_remove(
             store.clone(),
             &[meta("a"), meta("b")],

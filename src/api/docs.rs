@@ -59,6 +59,7 @@ Every request carries an API key: `Authorization: Bearer <key>`. Keys are made o
 #[openapi(
     info(title = "FormR API", version = "1"),
     tags(
+        (name = "services", description = "Whether optional integrations (uploads, email, Telegram) are enabled."),
         (name = "origins", description = "The websites allowed to embed a form."),
         (name = "forms", description = "Forms: their definition, the address of their page and the code that embeds them."),
         (name = "submissions", description = "What visitors sent through a form."),
@@ -309,6 +310,7 @@ mod tests {
                 "OriginIn",
                 "OriginsIn",
                 "OriginsOut",
+                "ServicesOut",
                 "SubmissionOut",
                 "SubmissionsOut",
             ]
@@ -332,6 +334,7 @@ mod tests {
                 "/forms/{form_id}/submissions",
                 "/origins",
                 "/origins/{origin}",
+                "/services",
                 "/submissions/{submission_id}",
             ]
         );
@@ -362,11 +365,9 @@ mod tests {
                     "{path}: every operation is explained"
                 );
                 assert!(
-                    operation
-                        .tags
-                        .iter()
-                        .flatten()
-                        .all(|tag| ["origins", "forms", "submissions"].contains(&tag.as_str())),
+                    operation.tags.iter().flatten().all(|tag| {
+                        ["services", "origins", "forms", "submissions"].contains(&tag.as_str())
+                    }),
                     "{path}: every operation is filed under a tag the document names"
                 );
                 let asked = operation.security.as_deref().unwrap_or_default();
@@ -409,6 +410,7 @@ mod tests {
                 "deleteOrigin",
                 "deleteSubmission",
                 "getForm",
+                "getServices",
                 "getSubmission",
                 "listForms",
                 "listOrigins",

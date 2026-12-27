@@ -5,6 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use axum::body::Bytes;
 
 use super::{ObjectStore, StoreError, download_disposition};
 
@@ -64,7 +65,7 @@ impl MemoryStore {
 
 #[async_trait]
 impl ObjectStore for MemoryStore {
-    async fn put(&self, key: &str, body: Vec<u8>) -> Result<(), StoreError> {
+    async fn put(&self, key: &str, body: Bytes) -> Result<(), StoreError> {
         let mut budget = self.budget.lock().unwrap_or_else(PoisonError::into_inner);
         if *budget == 0 {
             return Err(StoreError("uploads are rejected by the test".to_owned()));
@@ -74,7 +75,7 @@ impl ObjectStore for MemoryStore {
         self.objects
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.to_owned(), body);
+            .insert(key.to_owned(), body.to_vec());
         Ok(())
     }
 

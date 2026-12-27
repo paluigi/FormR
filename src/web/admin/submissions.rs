@@ -88,10 +88,13 @@ pub async fn export(
 ) -> Result<Response, AppError> {
     let form = load_form(&state, &form_id).await?;
     let submissions = repository::all_submissions(&state.db, &form.id).await?;
-    let bytes = xlsx::export(&form, &submissions)?;
-    tracing::info!(form = %form.id, rows = submissions.len(), "submissions exported");
-
+    let row_count = submissions.len();
     let file_name = xlsx::file_name(&form);
+    let form_id = form.id.clone();
+    let bytes = tokio::task::spawn_blocking(move || xlsx::export(&form, &submissions))
+        .await
+        .map_err(|error| AppError::Internal(error.into()))??;
+    tracing::info!(form = %form_id, rows = row_count, "submissions exported");
     let mut response = bytes.into_response();
     let headers = response.headers_mut();
     headers.insert(

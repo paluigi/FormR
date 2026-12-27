@@ -36,7 +36,11 @@ pub(super) async fn check(
     if let Err(wait) = password_budget(state, ip) {
         return Ok(Some(held(state, csrf, current, wait, on).await?));
     }
-    if !state.sessions.verify_password(within_limit(supplied)) {
+    if !state
+        .sessions
+        .verify_password_async(within_limit(supplied).to_owned())
+        .await
+    {
         note_failure(state, ip, what);
         return Ok(Some(
             refused(

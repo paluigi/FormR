@@ -11,7 +11,7 @@
 
 services:
   formr:
-    image: paluigi/formr:v0.1.0
+    image: paluigi/formr:v0.2.0
     container_name: formr
     restart: unless-stopped
     environment:
@@ -94,6 +94,10 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # Bounds memory and processes on a shared VPS (raise mem_limit if you
+    # increase MAX_UPLOAD_SIZE_MB above 25).
+    mem_limit: 512m
+    pids_limit: 128
     # Asks the server itself whether it is up and can reach its database. The
     # check speaks to the server from inside the container and needs no tools
     # beyond the image.

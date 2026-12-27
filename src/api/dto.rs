@@ -289,6 +289,20 @@ pub struct OriginsIn {
     pub origins: Vec<String>,
 }
 
+/// Whether each optional integration is configured and active on this instance.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ServicesOut {
+    /// Whether S3-compatible file upload storage is enabled.
+    #[schema(example = true)]
+    pub uploads: bool,
+    /// Whether SMTP email notifications are enabled.
+    #[schema(example = true)]
+    pub email: bool,
+    /// Whether Telegram notifications are enabled.
+    #[schema(example = false)]
+    pub telegram: bool,
+}
+
 /// The one shape of every error the API answers with.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ErrorBody {

@@ -21,7 +21,7 @@ use crate::models::{
     CHECKBOX_SEPARATOR, Field, FieldType, FileMeta, Form, HONEYPOT_FIELD, MAX_FILES_PER_SUBMISSION,
     MAX_PARTS, MAX_SUBMISSION_CHARS, Submission,
 };
-use crate::notify::{Notification, PENDING};
+use crate::notify::PENDING;
 use crate::pattern;
 use crate::repository;
 use crate::storage::{ObjectStore, StagedFiles, StoreError, object_key};
@@ -266,32 +266,18 @@ pub async fn submit(
         staged.settle();
     }
 
-    let link = state.config.submission_url(&submission_id);
-    let status = state
-        .notifier
-        .deliver(&Notification {
-            form: &form,
-            data: &data,
-            files: &uploaded,
-            link: &link,
-        })
-        .await;
-    if let Err(error) =
-        repository::set_delivery_status(&state.db, &submission_id, &status.email, &status.telegram)
-            .await
-    {
-        tracing::error!(%error, submission = %submission_id, "cannot record delivery statuses");
-    }
+    let file_count = uploaded.len();
+    let success_message = form.success_message.clone();
+    let form_id = form.id.clone();
+    state.spawn_notification(form, submission_id.clone(), data, uploaded);
 
     tracing::info!(
-        form = %form.id,
+        form = %form_id,
         submission = %submission_id,
-        files = uploaded.len(),
-        email = %status.email,
-        telegram = %status.telegram,
+        files = file_count,
         "submission received"
     );
-    reply(StatusCode::OK, &Reply::success(&form.success_message))
+    reply(StatusCode::OK, &Reply::success(&success_message))
 }
 
 /// `OPTIONS /api/submit/{form_id}`: answers CORS preflight requests.
@@ -598,7 +584,7 @@ async fn upload(
     for file in files {
         let key = object_key(form_id, submission_id, &file.original_name);
         let size_bytes = file.data.len() as i64;
-        if let Err(error) = store.put(&key, file.data.to_vec()).await {
+        if let Err(error) = store.put(&key, file.data).await {
             staged.remove_all().await;
             return Err(error);
         }

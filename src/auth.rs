@@ -5,6 +5,7 @@
 //! be pasted into a browser, and every session can be ended on its own. An
 //! API key works the same way, for programs instead of browsers.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use argon2::{Argon2, PasswordHasher, PasswordVerifier};
@@ -131,6 +132,30 @@ impl SessionManager {
                 .verify_password(supplied.as_bytes(), hash.as_str())
                 .is_ok(),
         }
+    }
+
+    /// Constant-time check of the admin credentials, offloading Argon2id
+    /// verification to a blocking thread so it never stalls the async runtime.
+    pub async fn verify_login_async(self: &Arc<Self>, username: String, password: String) -> bool {
+        if matches!(self.password, Password::Plain(_)) {
+            return self.verify_login(&username, &password);
+        }
+        let sessions = Arc::clone(self);
+        tokio::task::spawn_blocking(move || sessions.verify_login(&username, &password))
+            .await
+            .unwrap_or(false)
+    }
+
+    /// Async wrapper around [`Self::verify_password`] that offloads Argon2id
+    /// verification to a blocking thread.
+    pub async fn verify_password_async(self: &Arc<Self>, supplied: String) -> bool {
+        if matches!(self.password, Password::Plain(_)) {
+            return self.verify_password(&supplied);
+        }
+        let sessions = Arc::clone(self);
+        tokio::task::spawn_blocking(move || sessions.verify_password(&supplied))
+            .await
+            .unwrap_or(false)
     }
 
     /// Keyed hash under the secret, opened with a domain separator. `None`

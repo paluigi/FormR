@@ -109,10 +109,10 @@ fn built_in() -> [Cidr; 9] {
 /// Best available address of the requesting client.
 ///
 /// The peer address is the truth unless it is a trusted proxy's. Then the
-/// proxy's own word about the client is preferred (`X-Real-IP`, which Nginx
-/// Proxy Manager sets to the address it saw), and otherwise the last entry of
-/// `X-Forwarded-For` that is not itself a trusted proxy: the client may have
-/// written the entries to the left, but only a proxy appends to the right.
+/// last entry of `X-Forwarded-For` that is not itself a trusted proxy is
+/// preferred — the client may have written entries to the left, but only a
+/// proxy appends to the right — falling back to `X-Real-IP` when no
+/// forwarding chain is present (or when every hop in it is a trusted proxy).
 pub fn client_ip(
     headers: &HeaderMap,
     peer: Option<SocketAddr>,
@@ -123,11 +123,6 @@ pub fn client_ip(
         // Not a proxy: nothing it says about other addresses is believed.
         return Some(peer);
     }
-    if let Some(ip) = header_ip(headers, &X_REAL_IP)
-        && !trusted.contains(ip)
-    {
-        return Some(ip);
-    }
     if let Some(list) = headers
         .get(X_FORWARDED_FOR)
         .and_then(|value| value.to_str().ok())
@@ -136,10 +131,20 @@ pub fn client_ip(
         if let Some(ip) = hops.iter().rev().copied().find(|ip| !trusted.contains(*ip)) {
             return Some(ip);
         }
+        if let Some(ip) = header_ip(headers, &X_REAL_IP)
+            && !trusted.contains(ip)
+        {
+            return Some(ip);
+        }
         // Every hop is a proxy: the first one is the closest to the client.
         if let Some(ip) = hops.first().copied() {
             return Some(ip);
         }
+    }
+    if let Some(ip) = header_ip(headers, &X_REAL_IP)
+        && !trusted.contains(ip)
+    {
+        return Some(ip);
     }
     Some(peer)
 }
@@ -269,13 +274,20 @@ mod tests {
     #[test]
     fn a_trusted_proxy_is_believed() {
         let trusted = TrustedProxies::new(Vec::new());
+        // `X-Forwarded-For` wins over `X-Real-IP`, so a proxy that appends to
+        // `X-Forwarded-For` without stripping a client-supplied `X-Real-IP`
+        // cannot be spoofed.
         let headers = make_headers(&[
             ("x-real-ip", "203.0.113.7"),
             ("x-forwarded-for", "198.51.100.9, 10.0.0.2"),
         ]);
+        assert_eq!(client_ip(&headers, proxy(), &trusted), ip("198.51.100.9"));
+
+        // Without `X-Forwarded-For`, `X-Real-IP` is used as a fallback.
+        let headers = make_headers(&[("x-real-ip", "203.0.113.7")]);
         assert_eq!(client_ip(&headers, proxy(), &trusted), ip("203.0.113.7"));
 
-        // Without `X-Real-IP`, the last entry that is not a proxy is the
+        // The last entry of `X-Forwarded-For` that is not a proxy is the
         // client, whatever the client wrote to the left of it.
         let headers = make_headers(&[("x-forwarded-for", "1.2.3.4, 198.51.100.9, 10.0.0.2")]);
         assert_eq!(client_ip(&headers, proxy(), &trusted), ip("198.51.100.9"));

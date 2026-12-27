@@ -430,12 +430,28 @@ pub fn is_app_origin(
     let Ok(parsed) = Url::parse(origin) else {
         return false;
     };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
     if parsed.origin() == config.app_url.origin() {
         return true;
     }
     let Some(host_header) = request_host(headers, peer, &config.trusted_proxies) else {
         return false;
     };
+    let expected_scheme = forwarded_proto(headers, peer, &config.trusted_proxies).or_else(|| {
+        let (host, _) = split_host(host_header);
+        config
+            .app_url
+            .host_str()
+            .filter(|app_host| app_host.eq_ignore_ascii_case(host))
+            .map(|_| config.app_url.scheme())
+    });
+    if let Some(scheme) = expected_scheme
+        && !parsed.scheme().eq_ignore_ascii_case(scheme)
+    {
+        return false;
+    }
     same_host_and_port(&parsed, host_header)
 }
 
@@ -473,13 +489,37 @@ fn request_host<'a>(
     Some(first.trim())
 }
 
+/// The scheme the proxy received the request over, when a trusted proxy says so.
+fn forwarded_proto<'a>(
+    headers: &'a axum::http::HeaderMap,
+    peer: Option<SocketAddr>,
+    trusted: &TrustedProxies,
+) -> Option<&'a str> {
+    let value = peer
+        .filter(|peer| trusted.contains(peer.ip()))
+        .and_then(|_| headers.get("x-forwarded-proto"))?
+        .to_str()
+        .ok()?
+        .split(',')
+        .next()?
+        .trim();
+    matches!(value.to_ascii_lowercase().as_str(), "http" | "https").then_some(value)
+}
+
 fn same_host_and_port(origin: &Url, host_header: &str) -> bool {
     let Some(origin_host) = origin.host_str() else {
         return false;
     };
     let (host, port) = split_host(host_header);
-    origin_host.eq_ignore_ascii_case(host)
-        && origin.port_or_known_default() == port.or_else(|| origin.port_or_known_default())
+    if !origin_host.eq_ignore_ascii_case(host) {
+        return false;
+    }
+    match port {
+        Some(port) => origin.port_or_known_default() == Some(port),
+        // A Host header without a port designates the scheme's default port,
+        // which `Url::parse` normalises to `origin.port() == None`.
+        None => origin.port().is_none(),
+    }
 }
 
 /// Splits a `Host` header into host and optional port, IPv6 literals included.
@@ -623,6 +663,52 @@ mod tests {
         assert!(!is_app_origin(
             "not a url",
             &host("forms.example.com"),
+            proxy(),
+            &config
+        ));
+        // A portless Host header must not match an arbitrary port or downgrade
+        // the configured HTTPS origin to plain HTTP.
+        assert!(
+            !is_app_origin(
+                "http://forms.example.com",
+                &host("forms.example.com"),
+                proxy(),
+                &config
+            ),
+            "scheme downgrade is refused"
+        );
+        assert!(
+            !is_app_origin(
+                "https://forms.example.com:8443",
+                &host("forms.example.com"),
+                proxy(),
+                &config
+            ),
+            "non-default port does not match a portless Host"
+        );
+        assert!(
+            is_app_origin(
+                "https://forms.example.com:443",
+                &host("forms.example.com"),
+                proxy(),
+                &config
+            ),
+            "explicit default port matches"
+        );
+        let mut https_headers = host("lan.example.com");
+        https_headers.insert(
+            axum::http::HeaderName::from_static("x-forwarded-proto"),
+            "https".parse().expect("valid header value"),
+        );
+        assert!(is_app_origin(
+            "https://lan.example.com",
+            &https_headers,
+            proxy(),
+            &config
+        ));
+        assert!(!is_app_origin(
+            "http://lan.example.com",
+            &https_headers,
             proxy(),
             &config
         ));

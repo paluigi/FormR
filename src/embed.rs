@@ -278,12 +278,13 @@ mod tests {
         assert!(js.contains("new FormData(form)"));
         assert!(!js.contains("=>"), "stays ES5 for old browsers");
 
-        // A field the server refused is marked and explained in place.
+        // A field the server refused is marked and explained in place, scoped
+        // to this form's id so two embedded forms never collide.
         for needle in [
             "body.fields",
             "aria-invalid",
             "aria-describedby",
-            "formr-error",
+            "formr-error-abc123-",
             "formr-invalid",
             ".focus()",
         ] {
